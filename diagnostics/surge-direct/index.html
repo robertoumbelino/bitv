@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Bitv · Teste direto</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c1410;color:#e9f1ec;font:16px system-ui,sans-serif}main{max-width:760px;margin:60px auto;padding:24px}h1{font-size:32px;margin:0 0 12px}p{color:#a9bdb0;line-height:1.6}form{display:grid;gap:16px;margin:28px 0}label{display:grid;gap:8px}input,button{font:inherit;border:1px solid #395343;border-radius:8px;padding:13px;background:#15231b;color:inherit}button{cursor:pointer;background:#b6f3ce;color:#102019;font-weight:650}button:disabled{opacity:.45;cursor:default}.actions{display:flex;gap:12px;flex-wrap:wrap}li{padding:12px 0;border-bottom:1px solid #293c30;line-height:1.5}ul{list-style:none;padding:0}.ok{color:#b6f3ce}.bad{color:#ffb6a9}video{width:100%;max-height:350px;margin-top:20px;background:#000;border-radius:8px}#environment{font-size:14px}small{color:#a9bdb0}
+</style>
+<main>
+<h1>Teste direto do provedor</h1>
+<p>Esta página consulta o Core Play diretamente pelo navegador, sem passar por um backend. Os dados digitados ficam apenas na memória desta aba.</p>
+<p id="environment"></p>
+<form id="connection" autocomplete="off">
+<label>Usuário<input id="username" type="password" required autocomplete="off"></label>
+<label>Senha<input id="password" type="password" required autocomplete="off"></label>
+<button id="check" type="submit">Testar biblioteca</button>
+</form>
+<div class="actions"><button id="play" disabled>Testar canal por 30 segundos</button><button id="stop" disabled>Parar transmissão</button></div>
+<ul id="results" aria-live="polite"></ul>
+<video id="video" controls muted playsinline hidden></video>
+<p><small>Para este diagnóstico, abra o endereço por HTTP. O teste não altera permissões do navegador. HTTP não criptografa a conexão.</small></p>
+</main>
+<script src="hls.min.js"></script>
+<script src="app.js"></script>
+</html>

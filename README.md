@@ -1,0 +1,76 @@
+# Bitv
+
+Sua biblioteca. Do seu jeito.
+
+Player pessoal de filmes, séries e TV ao vivo, feito com Next.js, React e TypeScript. O Bitv é um frontend estático: o navegador consulta o provedor e reproduz os vídeos diretamente, sem backend ou proxy próprio.
+
+**Aplicação:** [bitv.surge.sh](http://bitv.surge.sh/)
+
+## Recursos
+
+- Conexão por URL M3U ou pelo preset Core Play, com usuário e senha informados pela pessoa que utiliza o app.
+- Catálogos Xtream e playlists M3U Plus, busca, categorias e filtro de conteúdo adulto.
+- Detalhes, temporadas, episódios e programação quando fornecidos pelo provedor.
+- TV ao vivo com HLS e vídeos compatíveis com o navegador, incluindo avanço, volume e tela cheia.
+- Favoritos, progresso e preferências salvos no IndexedDB deste navegador.
+- Atualização automática da biblioteca a cada seis horas enquanto o app estiver aberto, na reabertura ou ao recuperar a conexão; novas tentativas após 15 minutos em caso de falha.
+
+O Bitv não fornece conteúdo, playlists ou contas. O preset Core Play contém apenas o endereço público do provedor, sem credenciais. A marca e a logo desse provedor pertencem aos seus respectivos titulares.
+
+## Desenvolvimento
+
+Requer Node.js 22 e npm.
+
+```sh
+npm ci
+npm run dev
+```
+
+Abra [localhost:3210](http://localhost:3210/). Para reproduzir exatamente o comportamento do site estático, inclusive o fallback das rotas:
+
+```sh
+npm run build
+npm start
+```
+
+O comando `start` serve somente os arquivos estáticos de `out/` para a prévia local. Não é um backend de acesso ao provedor e não precisa rodar após publicar no Surge. Use `PORT=3212 npm start` se a porta padrão já estiver ocupada.
+
+## Publicação no Surge
+
+```sh
+npx surge login
+npm run deploy
+```
+
+O build usa `output: 'export'` do Next.js. O script de pós-build cria `out/200.html`, permitindo que o Surge abra e recarregue URLs como `/title/movie%3A123` e `/watch/series%3A456?episode=ep%3A1`. A navegação acontece no navegador pela History API.
+
+A publicação usa explicitamente **HTTP**, pois o preset atual consulta um provedor HTTP. Hospedar a página em HTTPS não torna os endereços do provedor seguros: o navegador pode bloquear essas chamadas como conteúdo misto. HTTP não criptografa a conexão. O acesso direto também depende de o provedor permitir CORS, inclusive nos recursos HLS.
+
+## Dados e privacidade
+
+- Usuário e senha são enviados diretamente ao provedor e permanecem na configuração local da biblioteca, no navegador. Eles não são incluídos no código nem no build.
+- Não há banco de dados remoto, sessão de servidor, chave de backend ou variável de ambiente necessária para publicar.
+- Credenciais e URLs autenticadas podem ser vistas pelo proprietário do navegador em suas ferramentas de desenvolvimento. Armazenamento local não é um cofre criptografado.
+- Use **Configurações → Remover playlist e limpar dados locais** para remover a biblioteca e os dados locais da aplicação.
+- Cada origem tem seu próprio armazenamento. Bibliotecas e favoritos de outro domínio ou de localhost não são transferidos automaticamente para o site publicado.
+
+## Validação
+
+```sh
+npm run typecheck
+npm test
+npm run build
+```
+
+Os testes usam dados fictícios e requisições simuladas. Cobrem importação, normalização de metadados, URLs, erros de acesso direto, EPG, armazenamento e atualização automática. Não consultam contas reais.
+
+A reprodução depende dos codecs, da disponibilidade e dos limites de conexão do provedor. Não há transcodificação ou suporte a DRM. Uma playlist diferente pode exigir CORS ou formatos que seu navegador não suporta.
+
+## Estrutura
+
+- `src/lib/provider.ts`: catálogos, metadados e EPG do provedor.
+- `src/lib/direct-fetch.ts`: requisições diretas, validação de URLs e limites de leitura.
+- `src/lib/navigation.tsx`: navegação do frontend estático.
+- `src/lib/storage/`: persistência local.
+- `src/components/` e `src/features/`: interface e player.
+- `diagnostics/surge-direct/`: página independente de diagnóstico, sem credenciais embutidas.
