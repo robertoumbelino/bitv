@@ -186,8 +186,8 @@ export function Settings() {
         </div>
         <p className="privacy-explanation">
           <LockKeyhole size={16} /> Playlist, favoritos e progresso ficam neste
-          navegador. A conexão passa pelo servidor somente quando necessário
-          para carregar seu conteúdo.
+          navegador. Para carregar seu conteúdo, o navegador se conecta
+          diretamente ao provedor da sua playlist.
         </p>
         <button
           className="danger-button"
