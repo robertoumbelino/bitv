@@ -55,7 +55,12 @@ export interface Preferences {
 }
 export type Watched = Record<
   string,
-  { complete: boolean; episodes: string[]; updatedAt?: number }
+  {
+    complete: boolean;
+    episodes: string[];
+    episodePositions?: Record<string, string>;
+    updatedAt?: number;
+  }
 >;
 export interface Program {
   title: string;

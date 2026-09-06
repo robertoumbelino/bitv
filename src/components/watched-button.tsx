@@ -15,7 +15,7 @@ export function WatchedButton({
 }) {
   const { watched, toggleWatched } = useLibrary();
   if (media.kind === "channel") return null;
-  const seen = isWatched(watched, media.id, episodeId);
+  const seen = isWatched(watched, media, episodeId);
   const title = episodeId
     ? media.episodes?.find((episode) => episode.id === episodeId)?.title ||
       media.title

@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getContinueEntry } from "../src/lib/continue-watching";
-import type { Media, Progress } from "../src/types/media";
+import { toggleWatched } from "../src/lib/watched";
+import type { Media, Progress, Watched } from "../src/types/media";
 
 const series: Media = {
   id: "series:1",
@@ -29,6 +30,24 @@ const progress: Progress = {
   duration: 1000,
   updatedAt: 30,
 };
+
+test("provider episode ID changes preserve eight watched episodes and the episode 9 suggestion", () => {
+  let watched: Watched = {};
+  for (let number = 1; number <= 8; number++)
+    watched = toggleWatched(watched, series, `ep:${number}`);
+  const refreshed = {
+    ...series,
+    episodes: series.episodes!.map((episode) => ({
+      ...episode,
+      id: `new:${episode.id}`,
+      streamUrl: `${episode.streamUrl}?token=renewed`,
+    })),
+  };
+  assert.equal(
+    getContinueEntry(refreshed, undefined, watched[series.id])?.episode?.id,
+    "new:ep:9",
+  );
+});
 
 test("manually watched episodes suggest episode 9 without ever playing it", () => {
   const entry = getContinueEntry(series, undefined, throughEight);

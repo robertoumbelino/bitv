@@ -1,5 +1,6 @@
 import { openDB } from "idb";
-import type { SavedState, Media, Library } from "@/types/media";
+import type { SavedState, Media, Library, Watched } from "@/types/media";
+import { reconcileWatchedEpisodes } from "../watched";
 const db = () =>
   openDB("bitv", 1, {
     upgrade(database) {
@@ -7,11 +8,43 @@ const db = () =>
       database.createObjectStore("details");
     },
   });
+
+async function rememberWatchedEpisodes(
+  watched: Watched | undefined,
+  library: Library | undefined,
+  details: (key: string) => Promise<Partial<Media> | undefined>,
+) {
+  if (!watched || !library) return watched;
+  const next = { ...watched };
+  const items = new Map(library.items.map((media) => [media.id, media]));
+  for (const [id, status] of Object.entries(watched)) {
+    const media = items.get(id);
+    if (!media || media.kind !== "series") continue;
+    const cached = await details(`${library.sourceId}:${id}`);
+    next[id] = reconcileWatchedEpisodes(status, {
+      ...media,
+      episodes: cached?.episodes ?? media.episodes,
+    });
+  }
+  return next;
+}
+
 export async function readState(): Promise<Partial<SavedState>> {
   const database = await db();
-  const entries = await database.getAllKeys("state");
-  const values = await database.getAll("state");
-  return Object.fromEntries(entries.map((key, i) => [String(key), values[i]]));
+  const tx = database.transaction(["state", "details"], "readonly");
+  const entries = await tx.objectStore("state").getAllKeys();
+  const values = await tx.objectStore("state").getAll();
+  const state: Partial<SavedState> = Object.fromEntries(
+    entries.map((key, i) => [String(key), values[i]]),
+  );
+  if (state.watched)
+    state.watched = await rememberWatchedEpisodes(
+      state.watched,
+      state.library,
+      (key) => tx.objectStore("details").get(key),
+    );
+  await tx.done;
+  return state;
 }
 export async function saveField<K extends keyof SavedState>(
   key: K,
@@ -40,6 +73,13 @@ export async function replaceLibrary(library: Library) {
     await tx.done;
     throw new Error("A biblioteca foi alterada em outra aba. Reabra o Bitv.");
   }
+  // Preserve the coordinates of legacy marks before invalidating old metadata.
+  const watched = await rememberWatchedEpisodes(
+    await tx.objectStore("state").get("watched"),
+    current,
+    (key) => tx.objectStore("details").get(key),
+  );
+  if (watched) await tx.objectStore("state").put(watched, "watched");
   await tx.objectStore("state").put(library, "library");
   await tx.objectStore("details").clear();
   await tx.done;

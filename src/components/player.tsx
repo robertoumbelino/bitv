@@ -17,6 +17,7 @@ import type Hls from "hls.js";
 import type { Episode, Media } from "@/types/media";
 import { api } from "@/lib/client-api";
 import { clockLabel } from "@/lib/media";
+import { startPlaybackRecovery } from "@/lib/playback-recovery";
 import { useLibrary } from "./library-context";
 import { DropdownSelect } from "./dropdown-select";
 export function Player({
@@ -36,6 +37,11 @@ export function Player({
     [busy, setBusy] = useState(true),
     [error, setError] = useState(""),
     [attempt, setAttempt] = useState(0);
+  const [recoveryAttempt, setRecoveryAttempt] = useState(0),
+    [recovering, setRecovering] = useState(false);
+  const wantsPlayback = useRef(true),
+    reloading = useRef(true),
+    playbackFailed = useRef(false);
   const [position, setPosition] = useState(0),
     [duration, setDuration] = useState(0),
     [volume, setVolume] = useState(preferences.volume),
@@ -93,6 +99,7 @@ export function Player({
         !live &&
         Number.isFinite(v.duration) &&
         v.duration > 0 &&
+        !v.seeking &&
         startApplied.current
       )
         saveProgress({
@@ -109,15 +116,22 @@ export function Player({
     const v = video.current;
     if (!v || !url) return;
     let cancelled = false;
+    reloading.current = true;
     setBusy(true);
     setError("");
     startApplied.current = false;
     setLevels([]);
     setQuality(-1);
     const start = () => {
-      if (!cancelled)
+      if (!cancelled && wantsPlayback.current)
         void v.play().catch(() => {
-          if (!cancelled) setBusy(false);
+          if (!cancelled && v.paused && !v.error) {
+            wantsPlayback.current = false;
+            reloading.current = false;
+            setPlaying(false);
+            setBusy(false);
+            setRecovering(false);
+          }
         });
     };
     void api<{ url: string; hls: boolean }>("play", { url })
@@ -144,6 +158,18 @@ export function Player({
             });
             hls.on(HlsClass.Events.ERROR, (_, data) => {
               if (data.fatal && !cancelled) {
+                if (
+                  !live &&
+                  [
+                    HlsClass.ErrorTypes.NETWORK_ERROR,
+                    HlsClass.ErrorTypes.MEDIA_ERROR,
+                  ].includes(data.type)
+                ) {
+                  reloading.current = true;
+                  setBusy(true);
+                  return;
+                }
+                playbackFailed.current = true;
                 setError(
                   data.type === HlsClass.ErrorTypes.MEDIA_ERROR
                     ? "Este formato de áudio ou vídeo não é compatível com o navegador. Tente outra versão do conteúdo."
@@ -159,6 +185,7 @@ export function Player({
             v.src = result.url;
             start();
           } else {
+            playbackFailed.current = true;
             setError("Este navegador não suporta a reprodução deste stream.");
             setBusy(false);
           }
@@ -169,6 +196,7 @@ export function Player({
       })
       .catch((e) => {
         if (!cancelled) {
+          playbackFailed.current = true;
           setError(e.message);
           setBusy(false);
         }
@@ -178,13 +206,55 @@ export function Player({
       save(v);
       if (!live && startApplied.current && Number.isFinite(v.currentTime))
         initial.current = v.currentTime;
+      startApplied.current = false;
+      reloading.current = true;
       hlsRef.current?.destroy();
       hlsRef.current = null;
       v.pause();
       v.removeAttribute("src");
       v.load();
     };
-  }, [url, live, attempt, save]);
+  }, [url, live, attempt, recoveryAttempt, save]);
+  useEffect(() => {
+    const v = video.current;
+    if (!v || !url || live) return;
+    const recovery = startPlaybackRecovery({
+      snapshot: () => ({
+        position: startApplied.current ? v.currentTime : initial.current,
+        ready: startApplied.current,
+        seeking: v.seeking,
+        active:
+          wantsPlayback.current &&
+          !playbackFailed.current &&
+          !v.ended &&
+          navigator.onLine &&
+          document.visibilityState === "visible",
+      }),
+      recover: () => {
+        reloading.current = true;
+        setRecovering(true);
+        setBusy(true);
+        setRecoveryAttempt((value) => value + 1);
+      },
+      recovered: () => {
+        reloading.current = false;
+        setRecovering(false);
+        setBusy(false);
+      },
+      failed: () => {
+        playbackFailed.current = true;
+        wantsPlayback.current = false;
+        v.pause();
+        setRecovering(false);
+        setBusy(false);
+        setPlaying(false);
+        setError(
+          "Não foi possível retomar o vídeo. Seu ponto foi mantido; tente novamente.",
+        );
+      },
+    });
+    return () => recovery.stop();
+  }, [url, live, attempt]);
   useEffect(() => {
     const handler = () =>
       setFullscreen(document.fullscreenElement === frame.current);
@@ -216,13 +286,20 @@ export function Player({
   const togglePlay = () => {
     const v = video.current;
     if (v) {
-      if (v.paused)
+      if (!wantsPlayback.current || (!reloading.current && v.paused)) {
+        wantsPlayback.current = true;
         void v
           .play()
           .catch(() =>
             setError("Toque em tentar novamente para reabrir o vídeo."),
           );
-      else v.pause();
+      } else {
+        wantsPlayback.current = false;
+        v.pause();
+        setPlaying(false);
+        setBusy(false);
+        setRecovering(false);
+      }
     }
   };
   const seek = (value: number) => {
@@ -295,33 +372,39 @@ export function Player({
         }}
         onDoubleClick={toggleFullscreen}
         onPlay={() => {
+          wantsPlayback.current = true;
           setPlaying(true);
-          setBusy(false);
         }}
         onPause={() => {
+          if (reloading.current && wantsPlayback.current) return;
+          wantsPlayback.current = false;
           setPlaying(false);
           save();
         }}
-        onWaiting={() => setBusy(true)}
-        onPlaying={() => setBusy(false)}
-        onCanPlay={() => setBusy(false)}
+        onWaiting={() => {
+          if (wantsPlayback.current) setBusy(true);
+        }}
+        onPlaying={() => {
+          reloading.current = false;
+          if (!recovering) setBusy(false);
+        }}
+        onCanPlay={() => {
+          if (!wantsPlayback.current) setBusy(false);
+        }}
         onLoadedMetadata={(event) => {
           const v = event.currentTarget;
           if (v !== video.current) return;
           v.volume = volume;
           setDuration(Number.isFinite(v.duration) ? v.duration : 0);
-          if (!startApplied.current && !live) {
-            v.currentTime = Math.min(
-              initial.current,
-              Math.max(0, v.duration - 1),
-            );
+          if (!startApplied.current && !live && Number.isFinite(v.duration)) {
+            v.currentTime = Math.min(initial.current, v.duration);
             startApplied.current = true;
           }
         }}
         onTimeUpdate={(event) => {
           const v = event.currentTarget;
           if (v !== video.current) return;
-          setPosition(v.currentTime);
+          if (startApplied.current || live) setPosition(v.currentTime);
           if (Number.isFinite(v.duration)) setDuration(v.duration);
           if (Date.now() - lastSaved.current > 5000) {
             save();
@@ -329,12 +412,19 @@ export function Player({
           }
         }}
         onEnded={() => {
+          wantsPlayback.current = false;
           save();
           setPlaying(false);
           if (preferences.autoplayNext) onNext?.();
         }}
         onError={() => {
           if (video.current?.getAttribute("src")) {
+            if (!live && [2, 3].includes(video.current.error?.code ?? 0)) {
+              reloading.current = true;
+              setBusy(true);
+              return;
+            }
+            playbackFailed.current = true;
             setError(
               "O vídeo está indisponível ou usa um formato não suportado. Tente outra versão do conteúdo.",
             );
@@ -343,9 +433,11 @@ export function Player({
         }}
       />
       {busy && !error && (
-        <div className="player-center">
+        <div className="player-center" role="status" aria-live="polite">
           <LoaderCircle className="spin" size={34} />
-          <span>Preparando seu vídeo…</span>
+          <span>
+            {recovering ? "Recuperando reprodução…" : "Carregando vídeo…"}
+          </span>
         </div>
       )}
       {!busy && !playing && !error && (
@@ -364,7 +456,12 @@ export function Player({
           <p>{error}</p>
           <button
             className="button primary"
-            onClick={() => setAttempt((a) => a + 1)}
+            onClick={() => {
+              playbackFailed.current = false;
+              wantsPlayback.current = true;
+              setRecovering(false);
+              setAttempt((a) => a + 1);
+            }}
           >
             <RefreshCw size={17} /> Tentar novamente
           </button>

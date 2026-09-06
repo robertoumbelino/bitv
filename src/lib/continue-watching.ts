@@ -1,4 +1,5 @@
 import type { Episode, Media, Progress, Watched } from "@/types/media";
+import { reconcileWatchedEpisodes } from "./watched";
 
 export interface ContinueEntry {
   media: Media;
@@ -41,7 +42,9 @@ export function getContinueEntry(
   const episodes = [...(media.episodes ?? [])].sort(
     (a, b) => a.season - b.season || a.number - b.number,
   );
-  const seen = new Set(watched?.episodes);
+  const seen = new Set(
+    watched && reconcileWatchedEpisodes(watched, media).episodes,
+  );
   const current = episodes.find(
     (episode) => episode.id === progress?.episodeId,
   );

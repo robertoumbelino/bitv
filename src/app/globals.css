@@ -1436,11 +1436,12 @@ img {
   flex-direction: column;
   gap: 16px;
   color: var(--mint);
+  background: #0006;
   pointer-events: none;
 }
 .player-center > span {
   font-size: 12px;
-  color: #9cab9f;
+  color: #f0f4f1;
 }
 .big-play {
   position: absolute;
