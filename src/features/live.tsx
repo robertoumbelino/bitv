@@ -1,15 +1,9 @@
 "use client";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "@/lib/navigation";
-import {
-  Check,
-  ChevronDown,
-  Heart,
-  LoaderCircle,
-  Radio,
-  Search,
-} from "lucide-react";
+import { Check, Heart, LoaderCircle, Radio, Search } from "lucide-react";
 import { useLibrary } from "@/components/library-context";
+import { CategorySelect } from "@/components/category-select";
 import { Player } from "@/components/player";
 import { Artwork } from "@/components/artwork";
 import { categoryLabel, searchKey } from "@/lib/media";
@@ -133,21 +127,12 @@ export function Live() {
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
-        <label className="select-control">
-          <select
-            aria-label="Categoria de canais"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-          >
-            <option value="">Todas as categorias</option>
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                {categoryLabel(c)}
-              </option>
-            ))}
-          </select>
-          <ChevronDown size={15} />
-        </label>
+        <CategorySelect
+          categories={categories}
+          value={category}
+          onChange={setCategory}
+          label="Categoria de canais"
+        />
         <div className="filter-pills">
           <button
             className={!onlyFavorites ? "active" : ""}

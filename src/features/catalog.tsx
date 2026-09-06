@@ -1,7 +1,8 @@
 "use client";
 import { useDeferredValue, useMemo, useState, useEffect } from "react";
-import { Search, SlidersHorizontal, Film, Bookmark } from "lucide-react";
+import { Search, Film, Bookmark } from "lucide-react";
 import { useLibrary } from "@/components/library-context";
+import { CategorySelect } from "@/components/category-select";
 import { MediaCard } from "@/components/media-card";
 import { categoryLabel, searchKey } from "@/lib/media";
 import type { MediaKind } from "@/types/media";
@@ -99,21 +100,12 @@ export function Catalog({
             </button>
           )}
         </div>
-        <label className="select-control">
-          <SlidersHorizontal size={16} />
-          <select
-            aria-label="Categoria"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-          >
-            <option value="">Todas as categorias</option>
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                {kind ? categoryLabel(c) : c}
-              </option>
-            ))}
-          </select>
-        </label>
+        <CategorySelect
+          categories={categories}
+          value={category}
+          onChange={setCategory}
+          fullLabel={!kind}
+        />
         <select
           className="sort-select"
           aria-label="Ordenar conteúdo"

@@ -419,7 +419,7 @@ export function Player({
             )}
             <button
               aria-label={volume ? "Silenciar" : "Ativar som"}
-              onClick={() => changeVolume(volume ? 0 : 0.8)}
+              onClick={() => changeVolume(volume ? 0 : 1)}
             >
               {volume ? <Volume2 size={21} /> : <VolumeX size={21} />}
             </button>

@@ -48,7 +48,7 @@ const Context = createContext<LibraryContextValue | null>(null);
 const defaults: Preferences = {
   showAdult: false,
   autoplayNext: true,
-  volume: 0.8,
+  volume: 1,
 };
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const [library, setLibrary] = useState<Library | null>(null),
