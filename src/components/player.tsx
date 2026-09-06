@@ -18,6 +18,7 @@ import type { Episode, Media } from "@/types/media";
 import { api } from "@/lib/client-api";
 import { clockLabel } from "@/lib/media";
 import { useLibrary } from "./library-context";
+import { DropdownSelect } from "./dropdown-select";
 export function Player({
   media,
   episode,
@@ -58,9 +59,9 @@ export function Player({
       const controls = frame.current?.querySelector(".player-controls");
       // Keep keyboard navigation, slider dragging and open quality menus usable.
       if (
-        controls?.querySelector(":focus-visible, :active") ||
-        (document.activeElement?.tagName === "SELECT" &&
-          controls?.contains(document.activeElement))
+        controls?.querySelector(
+          ':focus-visible, :active, [aria-expanded="true"]',
+        )
       ) {
         controlsTimer.current = setTimeout(hideWhenIdle, 3000);
         return;
@@ -450,24 +451,25 @@ export function Player({
               </button>
             )}
             {levels.length > 1 && (
-              <select
-                aria-label="Qualidade do vídeo"
+              <DropdownSelect
+                className="quality-select"
+                placement="above"
+                label="Qualidade do vídeo"
                 value={quality}
-                onChange={(e) => {
-                  const value = Number(e.target.value);
+                onChange={(value) => {
                   setQuality(value);
                   if (hlsRef.current) hlsRef.current.currentLevel = value;
                 }}
-              >
-                <option value={-1}>Auto</option>
-                {levels.map((level) => (
-                  <option key={level.index} value={level.index}>
-                    {level.height
+                options={[
+                  { value: -1, label: "Auto" },
+                  ...levels.map((level) => ({
+                    value: level.index,
+                    label: level.height
                       ? `${level.height}p`
-                      : `Opção ${level.index + 1}`}
-                  </option>
-                ))}
-              </select>
+                      : `Opção ${level.index + 1}`,
+                  })),
+                ]}
+              />
             )}
             <button
               aria-label={immersive ? "Sair da tela cheia" : "Tela cheia"}

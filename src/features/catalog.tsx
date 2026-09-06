@@ -3,6 +3,7 @@ import { useDeferredValue, useMemo, useState, useEffect } from "react";
 import { Search, Film, Bookmark } from "lucide-react";
 import { useLibrary } from "@/components/library-context";
 import { CategorySelect } from "@/components/category-select";
+import { DropdownSelect } from "@/components/dropdown-select";
 import { MediaCard } from "@/components/media-card";
 import { categoryLabel, searchKey } from "@/lib/media";
 import type { MediaKind } from "@/types/media";
@@ -106,16 +107,17 @@ export function Catalog({
           onChange={setCategory}
           fullLabel={!kind}
         />
-        <select
+        <DropdownSelect
           className="sort-select"
-          aria-label="Ordenar conteúdo"
+          label="Ordenar conteúdo"
           value={sort}
-          onChange={(e) => setSort(e.target.value)}
-        >
-          <option value="default">Ordem da biblioteca</option>
-          <option value="az">Título: A–Z</option>
-          <option value="rating">Avaliação</option>
-        </select>
+          onChange={setSort}
+          options={[
+            { value: "default", label: "Ordem da biblioteca" },
+            { value: "az", label: "Título: A–Z" },
+            { value: "rating", label: "Avaliação" },
+          ]}
+        />
       </div>
       {!kind && (
         <div className="filter-pills">

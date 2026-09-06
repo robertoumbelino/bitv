@@ -1070,15 +1070,17 @@ img {
 .search-field input::placeholder {
   color: #6c7a72;
 }
-.category-select {
+.dropdown-select {
   position: relative;
   min-width: 0;
-  width: 250px;
-  max-width: 34%;
   color: #b9c3bd;
   font-size: 12px;
 }
-.category-trigger {
+.category-select {
+  width: 250px;
+  max-width: 34%;
+}
+.dropdown-trigger {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1091,20 +1093,20 @@ img {
   border-radius: 7px;
   text-align: left;
 }
-.category-trigger span {
+.dropdown-trigger span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.category-trigger svg,
-.category-search svg,
-.category-option svg {
+.dropdown-trigger svg,
+.dropdown-search svg,
+.dropdown-option svg {
   flex-shrink: 0;
 }
-.category-trigger[aria-expanded="true"] {
+.dropdown-trigger[aria-expanded="true"] {
   border-color: var(--mint-dark);
 }
-.category-popup {
+.dropdown-popup {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
@@ -1116,7 +1118,7 @@ img {
   background: #111615;
   box-shadow: 0 12px 32px #0008;
 }
-.category-search {
+.dropdown-search {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1125,11 +1127,11 @@ img {
   border-bottom: 1px solid var(--border);
   color: #91a196;
 }
-.category-popup.opens-above {
+.dropdown-popup.opens-above {
   top: auto;
   bottom: calc(100% + 6px);
 }
-.category-search input {
+.dropdown-search input {
   width: 100%;
   height: 40px;
   border: 0;
@@ -1137,15 +1139,15 @@ img {
   background: transparent;
   font-size: 13px;
 }
-.category-search:focus-within {
+.dropdown-search:focus-within {
   border-color: var(--mint-dark);
 }
-.category-options {
+.dropdown-options {
   max-height: min(300px, 40dvh);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.category-option {
+.dropdown-option {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1156,23 +1158,21 @@ img {
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.category-option.active,
-.category-option:hover {
+.dropdown-option.active,
+.dropdown-option:hover {
   background: #23352b;
   color: var(--text);
 }
-.category-option[aria-selected="true"] {
+.dropdown-option[aria-selected="true"] {
   color: var(--mint);
 }
-.category-empty {
+.dropdown-empty {
   padding: 14px 8px;
   color: var(--muted);
 }
 .sort-select {
-  font-size: 12px;
-  color: #a4b4aa;
-  background: transparent;
-  padding: 12px;
+  width: 190px;
+  flex-shrink: 0;
 }
 .results-heading {
   display: flex;
@@ -1276,9 +1276,9 @@ img {
 .episodes-section {
   margin: 15px 0 48px;
 }
-.episodes-section select {
-  font-size: 12px;
-  min-width: 155px;
+.season-select {
+  width: 170px;
+  max-width: 55%;
 }
 .episodes-grid {
   display: grid;
@@ -1446,12 +1446,23 @@ img {
 .control-row > button:hover {
   color: var(--mint);
 }
-.control-row select {
+.quality-select {
+  width: 80px;
+  flex-shrink: 0;
   font-size: 10px;
-  background: #18211b;
-  border: 0;
-  padding: 5px;
-  max-width: 80px;
+}
+.quality-select .dropdown-trigger {
+  height: 31px;
+  padding: 0 7px;
+  gap: 4px;
+}
+.quality-select .dropdown-popup {
+  left: auto;
+  right: 0;
+  width: 140px;
+}
+.quality-select .dropdown-options {
+  max-height: min(220px, 30vw, 40dvh);
 }
 .control-spacer {
   flex: 1;
@@ -2477,12 +2488,12 @@ img {
   .catalog-toolbar .category-select {
     max-width: 56%;
   }
-  .catalog-toolbar select {
+  .catalog-toolbar .sort-select {
     font-size: 10px;
-  }
-  .sort-select {
     max-width: 44%;
-    padding: 12px 8px;
+  }
+  .sort-select .dropdown-trigger {
+    padding: 0 8px;
   }
   .media-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

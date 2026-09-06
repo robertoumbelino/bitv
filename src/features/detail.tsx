@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ArrowLeft, Check, Play, Plus, LoaderCircle } from "lucide-react";
 import { useDetails, useLibrary } from "@/components/library-context";
 import { Artwork } from "@/components/artwork";
+import { DropdownSelect } from "@/components/dropdown-select";
 import { MediaRail } from "@/components/media-rail";
 import { categoryLabel, durationLabel } from "@/lib/media";
 export function Detail({ id }: { id: string }) {
@@ -123,17 +124,16 @@ export function Detail({ id }: { id: string }) {
             <div className="section-heading">
               <h2>Episódios</h2>
               {seasons.length > 0 && (
-                <select
-                  aria-label="Temporada"
+                <DropdownSelect
+                  className="season-select"
+                  label="Temporada"
                   value={selected}
-                  onChange={(e) => setSeason(Number(e.target.value))}
-                >
-                  {seasons.map((s) => (
-                    <option key={s} value={s}>
-                      Temporada {s}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSeason}
+                  options={seasons.map((season) => ({
+                    value: season,
+                    label: `Temporada ${season}`,
+                  }))}
+                />
               )}
             </div>
             <div className="episodes-grid">
