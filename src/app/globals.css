@@ -950,7 +950,8 @@ img {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.favorite-button {
+.favorite-button,
+.remove-progress-button {
   position: absolute;
   right: 9px;
   top: 9px;
@@ -964,6 +965,11 @@ img {
   border-radius: 50%;
   opacity: 0;
   transition: opacity 0.2s;
+}
+.remove-progress-button {
+  left: 9px;
+  right: auto;
+  opacity: 1;
 }
 .media-card:hover .favorite-button,
 .media-card:focus-within .favorite-button,

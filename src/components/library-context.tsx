@@ -38,6 +38,7 @@ interface LibraryContextValue {
   clear: () => Promise<void>;
   toggleFavorite: (id: string) => void;
   saveProgress: (progress: Progress) => void;
+  removeFromContinue: (id: string) => void;
   setPreferences: (prefs: Preferences) => void;
   notify: (message: string) => void;
   getDetails: (media: Media) => Promise<Media>;
@@ -298,6 +299,19 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       .saveField("progress", recent)
       .catch(() => notify("Não foi possível salvar o progresso."));
   }, []);
+  const removeFromContinue = useCallback((id: string) => {
+    const saved = progressRef.current[id];
+    if (!saved) return;
+    const next = {
+      ...progressRef.current,
+      [id]: { ...saved, hiddenFromContinue: true },
+    };
+    progressRef.current = next;
+    setProgress(next);
+    void storage
+      .saveField("progress", next)
+      .catch(() => notify("Não foi possível salvar a remoção da lista."));
+  }, []);
   const setPreferences = useCallback((value: Preferences) => {
     updatePreferences(value);
     void storage
@@ -379,6 +393,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         clear,
         toggleFavorite,
         saveProgress,
+        removeFromContinue,
         setPreferences,
         notify,
         getDetails,

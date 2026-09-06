@@ -24,7 +24,12 @@ export function Home() {
   );
   const { media: featured } = useDetails(base);
   const continued = Object.values(progress)
-    .filter((p) => p.position > 10 && p.position < p.duration * 0.95)
+    .filter(
+      (p) =>
+        !p.hiddenFromContinue &&
+        p.position > 10 &&
+        p.position < p.duration * 0.95,
+    )
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .map((p) => index.get(p.mediaId))
     .filter((m): m is Media => !!m && (preferences.showAdult || !m.adult));

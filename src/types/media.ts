@@ -42,6 +42,7 @@ export interface SourceConfig {
 }
 export interface Progress {
   mediaId: string;
+  hiddenFromContinue?: boolean;
   episodeId?: string;
   position: number;
   duration: number;

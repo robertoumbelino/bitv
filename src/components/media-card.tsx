@@ -1,6 +1,6 @@
 "use client";
 import Link from "@/lib/navigation";
-import { Check, Play, Plus } from "lucide-react";
+import { Check, Play, Plus, X } from "lucide-react";
 import { useLibrary } from "./library-context";
 import { Artwork } from "./artwork";
 import { categoryLabel, durationLabel } from "@/lib/media";
@@ -14,7 +14,8 @@ export function MediaCard({
   landscape?: boolean;
   resume?: boolean;
 }) {
-  const { favorites, toggleFavorite, progress } = useLibrary();
+  const { favorites, toggleFavorite, progress, removeFromContinue } =
+    useLibrary();
   const saved = progress[item.id],
     fav = favorites.includes(item.id);
   const href =
@@ -55,6 +56,17 @@ export function MediaCard({
           </span>
         )}
       </Link>
+      {resume && (
+        <button
+          type="button"
+          className="remove-progress-button"
+          title="Remover de Continue de onde parou"
+          aria-label={`Remover ${item.title} de Continue de onde parou`}
+          onClick={() => removeFromContinue(item.id)}
+        >
+          <X size={17} />
+        </button>
+      )}
       <button
         className={`favorite-button ${fav ? "saved" : ""}`}
         title={fav ? "Remover da minha lista" : "Adicionar à minha lista"}
