@@ -37,13 +37,19 @@ test("catalog refresh preserves concurrent progress, favorites and preferences a
     },
   };
   const newer = { ...library, updatedAt: 3 };
+  const watched = {
+    "movie:1": { complete: true, episodes: [] },
+    "series:1": { complete: false, episodes: ["ep:1"] },
+  };
   await Promise.all([
     replaceLibrary(newer),
     saveField("progress", progress),
     saveField("favorites", ["movie:1", "movie:2"]),
+    saveField("watched", watched),
   ]);
   const result = await readState();
   assert.deepEqual(result.progress, progress);
+  assert.deepEqual(result.watched, watched);
   assert.deepEqual(result.favorites, ["movie:1", "movie:2"]);
   assert.deepEqual(result.preferences, state.preferences);
   assert.deepEqual(result.config, state.config);
@@ -57,5 +63,6 @@ test("catalog refresh preserves concurrent progress, favorites and preferences a
   await saveState({ ...state, library: { ...library, sourceId: "source-b" } });
   await assert.rejects(() => replaceLibrary(newer));
   assert.equal((await readState()).library?.sourceId, "source-b");
+  assert.equal((await readState()).watched, undefined);
   await clearState();
 });

@@ -7,9 +7,17 @@ import { useDetails, useLibrary } from "@/components/library-context";
 import { Artwork } from "@/components/artwork";
 import { MediaRail } from "@/components/media-rail";
 import { canFeature, categoryLabel, durationLabel } from "@/lib/media";
+import { isWatched } from "@/lib/watched";
 export function Home() {
-  const { library, preferences, progress, index, favorites, toggleFavorite } =
-    useLibrary();
+  const {
+    library,
+    preferences,
+    progress,
+    watched,
+    index,
+    favorites,
+    toggleFavorite,
+  } = useLibrary();
   const items = useMemo(
     () => library?.items.filter((m) => preferences.showAdult || !m.adult) ?? [],
     [library, preferences.showAdult],
@@ -27,6 +35,7 @@ export function Home() {
     .filter(
       (p) =>
         !p.hiddenFromContinue &&
+        !isWatched(watched, p.mediaId, p.episodeId) &&
         p.position > 10 &&
         p.position < p.duration * 0.95,
     )

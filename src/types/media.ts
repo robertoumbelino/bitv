@@ -53,6 +53,7 @@ export interface Preferences {
   autoplayNext: boolean;
   volume: number;
 }
+export type Watched = Record<string, { complete: boolean; episodes: string[] }>;
 export interface Program {
   title: string;
   description?: string;
@@ -64,5 +65,6 @@ export interface SavedState {
   library: Library;
   favorites: string[];
   progress: Record<string, Progress>;
+  watched?: Watched;
   preferences: Preferences;
 }

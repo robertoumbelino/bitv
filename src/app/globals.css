@@ -951,7 +951,8 @@ img {
   text-overflow: ellipsis;
 }
 .favorite-button,
-.remove-progress-button {
+.remove-progress-button,
+.watched-toggle.compact {
   position: absolute;
   right: 9px;
   top: 9px;
@@ -983,6 +984,70 @@ img {
 }
 .favorite-button.saved {
   color: var(--mint);
+}
+.watched-toggle.is-watched {
+  color: var(--mint);
+}
+.watched-toggle.compact {
+  pointer-events: none;
+}
+.media-card .watched-toggle.compact {
+  top: 46px;
+}
+.media-card:hover .watched-toggle.compact,
+.media-card:focus-within .watched-toggle.compact,
+.episode-card:hover .watched-toggle.compact,
+.episode-card:focus-within .watched-toggle.compact {
+  opacity: 1;
+  pointer-events: auto;
+}
+.watched-card-status {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  background: #07110ee6;
+  color: var(--mint);
+  font-size: 11px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.media-card:hover .watched-card-status,
+.media-card:focus-within .watched-card-status,
+.episode-card:hover .watched-card-status,
+.episode-card:focus-within .watched-card-status {
+  opacity: 1;
+}
+.media-card:has(.watched-toggle.is-watched) .card-image-link,
+.episode-card:has(.watched-toggle.is-watched) > a {
+  opacity: 0.45;
+}
+.media-card:has(.watched-toggle.is-watched) .card-title,
+.media-card:has(.watched-toggle.is-watched) .card-caption {
+  opacity: 0.6;
+}
+.media-card:has(.watched-toggle.is-watched):hover .card-image-link,
+.media-card:has(.watched-toggle.is-watched):focus-within .card-image-link,
+.episode-card:has(.watched-toggle.is-watched):hover > a,
+.episode-card:has(.watched-toggle.is-watched):focus-within > a {
+  opacity: 0.75;
+}
+.episode-card {
+  position: relative;
+}
+.episode-card > a {
+  display: block;
+}
+@media (hover: none) {
+  .watched-toggle.compact {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .watched-card-status {
+    opacity: 1;
+  }
 }
 .wide-rail {
   grid-auto-columns: calc((100% - 60px) / 4);
@@ -1264,6 +1329,9 @@ img {
 }
 .hero-buttons + .credit {
   margin-top: 25px;
+}
+.detail-content .hero-buttons {
+  flex-wrap: wrap;
 }
 .credit span {
   display: inline-block;

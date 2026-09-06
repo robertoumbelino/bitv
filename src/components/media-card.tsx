@@ -3,6 +3,7 @@ import Link from "@/lib/navigation";
 import { Check, Play, Plus, X } from "lucide-react";
 import { useLibrary } from "./library-context";
 import { Artwork } from "./artwork";
+import { WatchedButton } from "./watched-button";
 import { categoryLabel, durationLabel } from "@/lib/media";
 import type { Media } from "@/types/media";
 export function MediaCard({
@@ -83,6 +84,7 @@ export function MediaCard({
           ? `${durationLabel(Math.max(0, saved.duration - saved.position))} restantes`
           : categoryLabel(item.genre?.split(",")[0] || item.category)}
       </span>
+      <WatchedButton media={item} compact />
     </article>
   );
 }

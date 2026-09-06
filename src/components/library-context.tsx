@@ -14,18 +14,21 @@ import { stableId } from "@/lib/media";
 import { loadCatalog } from "@/lib/client-library";
 import { LIBRARY_REFRESH_INTERVAL, startLibrarySync } from "@/lib/library-sync";
 import * as storage from "@/lib/storage";
+import { toggleWatched as toggleWatchedState } from "@/lib/watched";
 import type {
   Library,
   Media,
   Preferences,
   Progress,
   SourceConfig,
+  Watched,
 } from "@/types/media";
 interface LibraryContextValue {
   library: Library | null;
   config: SourceConfig | null;
   favorites: string[];
   progress: Record<string, Progress>;
+  watched: Watched;
   preferences: Preferences;
   ready: boolean;
   loading: string;
@@ -39,6 +42,7 @@ interface LibraryContextValue {
   toggleFavorite: (id: string) => void;
   saveProgress: (progress: Progress) => void;
   removeFromContinue: (id: string) => void;
+  toggleWatched: (media: Media, episodeId?: string) => void;
   setPreferences: (prefs: Preferences) => void;
   notify: (message: string) => void;
   getDetails: (media: Media) => Promise<Media>;
@@ -55,6 +59,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [config, setConfig] = useState<SourceConfig | null>(null);
   const [favorites, setFavorites] = useState<string[]>([]),
     [progress, setProgress] = useState<Record<string, Progress>>({}),
+    [watched, setWatched] = useState<Watched>({}),
     [preferences, updatePreferences] = useState(defaults);
   const [ready, setReady] = useState(false),
     [loading, setLoading] = useState(""),
@@ -64,6 +69,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const details = useRef(new Map<string, Promise<Media>>());
   const operation = useRef(false);
   const progressRef = useRef(progress);
+  const watchedRef = useRef(watched);
   const favoritesRef = useRef(favorites);
   const preferencesRef = useRef(preferences);
   favoritesRef.current = favorites;
@@ -83,6 +89,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         setFavorites(state.favorites ?? []);
         setProgress(state.progress ?? {});
         progressRef.current = state.progress ?? {};
+        setWatched(state.watched ?? {});
+        watchedRef.current = state.watched ?? {};
         updatePreferences({ ...defaults, ...state.preferences });
       })
       .catch(() => {
@@ -138,6 +146,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             config: nextConfig,
             favorites: nextFavorites,
             progress: nextProgress,
+            watched: {},
             preferences: preferencesRef.current,
           });
         setConfig(nextConfig);
@@ -146,6 +155,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           setFavorites(nextFavorites);
           setProgress(nextProgress);
           progressRef.current = nextProgress;
+          setWatched({});
+          watchedRef.current = {};
         }
         details.current.clear();
         notify(
@@ -312,6 +323,14 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       .saveField("progress", next)
       .catch(() => notify("Não foi possível salvar a remoção da lista."));
   }, []);
+  const toggleWatched = useCallback((media: Media, episodeId?: string) => {
+    const next = toggleWatchedState(watchedRef.current, media, episodeId);
+    watchedRef.current = next;
+    setWatched(next);
+    void storage
+      .saveField("watched", next)
+      .catch(() => notify("Não foi possível salvar a marcação de visto."));
+  }, []);
   const setPreferences = useCallback((value: Preferences) => {
     updatePreferences(value);
     void storage
@@ -366,6 +385,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setFavorites([]);
       setProgress({});
       progressRef.current = {};
+      setWatched({});
+      watchedRef.current = {};
       details.current.clear();
       updatePreferences(defaults);
       setError("");
@@ -381,6 +402,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         config,
         favorites,
         progress,
+        watched,
         preferences,
         ready,
         loading,
@@ -394,6 +416,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         toggleFavorite,
         saveProgress,
         removeFromContinue,
+        toggleWatched,
         setPreferences,
         notify,
         getDetails,

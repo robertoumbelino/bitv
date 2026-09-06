@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useDetails, useLibrary } from "@/components/library-context";
 import { Player } from "@/components/player";
+import { WatchedButton } from "@/components/watched-button";
 import { durationLabel, nextEpisode } from "@/lib/media";
 export function Watch({ id }: { id: string }) {
   const { index, progress, favorites, toggleFavorite } = useLibrary(),
@@ -94,6 +95,7 @@ export function Watch({ id }: { id: string }) {
           </div>
         </div>
         <div className="watch-actions">
+          <WatchedButton media={media} episodeId={episode?.id} />
           {onNext && (
             <button className="button primary" onClick={onNext}>
               Próximo episódio <ArrowRight size={17} />

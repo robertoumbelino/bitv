@@ -6,6 +6,7 @@ import { useDetails, useLibrary } from "@/components/library-context";
 import { Artwork } from "@/components/artwork";
 import { DropdownSelect } from "@/components/dropdown-select";
 import { MediaRail } from "@/components/media-rail";
+import { WatchedButton } from "@/components/watched-button";
 import { categoryLabel, durationLabel } from "@/lib/media";
 export function Detail({ id }: { id: string }) {
   const { index, favorites, toggleFavorite, progress, library, preferences } =
@@ -95,6 +96,7 @@ export function Detail({ id }: { id: string }) {
               {fav ? <Check size={18} /> : <Plus size={18} />}{" "}
               {fav ? "Na minha lista" : "Minha lista"}
             </button>
+            <WatchedButton media={media} />
           </div>
           {media.director && (
             <p className="credit">
@@ -140,39 +142,40 @@ export function Detail({ id }: { id: string }) {
               {media.episodes
                 ?.filter((e) => e.season === selected)
                 .map((ep) => (
-                  <Link
-                    key={ep.id}
-                    href={`/watch/${encodeURIComponent(id)}?episode=${encodeURIComponent(ep.id)}`}
-                    className="episode-card"
-                  >
-                    <div className="episode-image">
-                      <Artwork
-                        src={ep.image || media.backdrop || media.image}
-                        title={ep.title}
-                      />
-                      <span className="episode-play">
-                        <Play size={22} fill="currentColor" />
-                      </span>
-                      {saved?.episodeId === ep.id && (
-                        <span className="card-progress">
-                          <span
-                            style={{
-                              width: `${(saved.position / saved.duration) * 100}%`,
-                            }}
-                          />
+                  <article key={ep.id} className="episode-card">
+                    <Link
+                      href={`/watch/${encodeURIComponent(id)}?episode=${encodeURIComponent(ep.id)}`}
+                    >
+                      <div className="episode-image">
+                        <Artwork
+                          src={ep.image || media.backdrop || media.image}
+                          title={ep.title}
+                        />
+                        <span className="episode-play">
+                          <Play size={22} fill="currentColor" />
                         </span>
-                      )}
-                      {ep.duration && (
-                        <span className="episode-duration">
-                          {durationLabel(ep.duration)}
-                        </span>
-                      )}
-                    </div>
-                    <h3>
-                      <span>{ep.number}.</span> {ep.title}
-                    </h3>
-                    {ep.description && <p>{ep.description}</p>}
-                  </Link>
+                        {saved?.episodeId === ep.id && (
+                          <span className="card-progress">
+                            <span
+                              style={{
+                                width: `${(saved.position / saved.duration) * 100}%`,
+                              }}
+                            />
+                          </span>
+                        )}
+                        {ep.duration && (
+                          <span className="episode-duration">
+                            {durationLabel(ep.duration)}
+                          </span>
+                        )}
+                      </div>
+                      <h3>
+                        <span>{ep.number}.</span> {ep.title}
+                      </h3>
+                      {ep.description && <p>{ep.description}</p>}
+                    </Link>
+                    <WatchedButton media={media} episodeId={ep.id} compact />
+                  </article>
                 ))}
             </div>
             {!loading && !media.episodes?.length && (
