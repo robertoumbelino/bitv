@@ -2,22 +2,13 @@
 import Link from "@/lib/navigation";
 import { ArrowRight, Play, Plus, Check, Info } from "lucide-react";
 import { useMemo } from "react";
-import type { Media } from "@/types/media";
 import { useDetails, useLibrary } from "@/components/library-context";
 import { Artwork } from "@/components/artwork";
 import { MediaRail } from "@/components/media-rail";
 import { canFeature, categoryLabel, durationLabel } from "@/lib/media";
-import { isWatched } from "@/lib/watched";
+import { useContinueWatching } from "@/components/use-continue-watching";
 export function Home() {
-  const {
-    library,
-    preferences,
-    progress,
-    watched,
-    index,
-    favorites,
-    toggleFavorite,
-  } = useLibrary();
+  const { library, preferences, favorites, toggleFavorite } = useLibrary();
   const items = useMemo(
     () => library?.items.filter((m) => preferences.showAdult || !m.adult) ?? [],
     [library, preferences.showAdult],
@@ -31,17 +22,7 @@ export function Home() {
     [items],
   );
   const { media: featured } = useDetails(base);
-  const continued = Object.values(progress)
-    .filter(
-      (p) =>
-        !p.hiddenFromContinue &&
-        !isWatched(watched, p.mediaId, p.episodeId) &&
-        p.position > 10 &&
-        p.position < p.duration * 0.95,
-    )
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .map((p) => index.get(p.mediaId))
-    .filter((m): m is Media => !!m && (preferences.showAdult || !m.adult));
+  const continued = useContinueWatching();
   const movies = items.filter((m) => m.kind === "movie"),
     series = items.filter((m) => m.kind === "series"),
     channels = items.filter((m) => m.kind === "channel");
@@ -130,7 +111,10 @@ export function Home() {
       <div className="home-rails">
         <MediaRail
           title="Continue de onde parou"
-          items={continued}
+          items={continued.map((entry) => entry.media)}
+          continuations={Object.fromEntries(
+            continued.map((entry) => [entry.media.id, entry]),
+          )}
           landscape
           resume
         />

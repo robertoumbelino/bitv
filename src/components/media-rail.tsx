@@ -3,6 +3,7 @@ import { useRef } from "react";
 import Link from "@/lib/navigation";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import type { Media } from "@/types/media";
+import type { ContinueEntry } from "@/lib/continue-watching";
 import { MediaCard } from "./media-card";
 export function MediaRail({
   title,
@@ -10,12 +11,14 @@ export function MediaRail({
   href,
   landscape = false,
   resume = false,
+  continuations,
 }: {
   title: string;
   items: Media[];
   href?: string;
   landscape?: boolean;
   resume?: boolean;
+  continuations?: Record<string, ContinueEntry>;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   if (!items.length) return null;
@@ -54,6 +57,7 @@ export function MediaRail({
             item={item}
             landscape={landscape}
             resume={resume}
+            continuation={continuations?.[item.id]}
           />
         ))}
       </div>

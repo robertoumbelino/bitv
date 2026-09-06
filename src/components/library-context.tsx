@@ -311,11 +311,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       .catch(() => notify("Não foi possível salvar o progresso."));
   }, []);
   const removeFromContinue = useCallback((id: string) => {
-    const saved = progressRef.current[id];
-    if (!saved) return;
+    // A manually watched series can have a next episode without playback progress.
+    const saved = progressRef.current[id] ?? {
+      mediaId: id,
+      position: 0,
+      duration: 0,
+      updatedAt: 0,
+    };
     const next = {
       ...progressRef.current,
-      [id]: { ...saved, hiddenFromContinue: true },
+      [id]: { ...saved, hiddenFromContinue: true, updatedAt: Date.now() },
     };
     progressRef.current = next;
     setProgress(next);
@@ -325,6 +330,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   }, []);
   const toggleWatched = useCallback((media: Media, episodeId?: string) => {
     const next = toggleWatchedState(watchedRef.current, media, episodeId);
+    if (next[media.id])
+      next[media.id] = { ...next[media.id], updatedAt: Date.now() };
     watchedRef.current = next;
     setWatched(next);
     void storage
