@@ -18,6 +18,7 @@ import type { Episode, Media } from "@/types/media";
 import { api } from "@/lib/client-api";
 import { clockLabel } from "@/lib/media";
 import { startPlaybackRecovery } from "@/lib/playback-recovery";
+import { bufferedEndAt, restartBuffering } from "@/lib/playback-buffer";
 import { useLibrary } from "./library-context";
 import { DropdownSelect } from "./dropdown-select";
 export function Player({
@@ -42,6 +43,7 @@ export function Player({
   const wantsPlayback = useRef(true),
     reloading = useRef(true),
     playbackFailed = useRef(false);
+  const bufferRestartPosition = useRef<number | undefined>(undefined);
   const [position, setPosition] = useState(0),
     [duration, setDuration] = useState(0),
     [volume, setVolume] = useState(preferences.volume),
@@ -116,6 +118,7 @@ export function Player({
     const v = video.current;
     if (!v || !url) return;
     let cancelled = false;
+    bufferRestartPosition.current = undefined;
     reloading.current = true;
     setBusy(true);
     setError("");
@@ -165,8 +168,13 @@ export function Player({
                     HlsClass.ErrorTypes.MEDIA_ERROR,
                   ].includes(data.type)
                 ) {
-                  reloading.current = true;
-                  setBusy(true);
+                  const stillPlaying =
+                    !v.paused &&
+                    v.readyState >= 3 &&
+                    bufferedEndAt(v.buffered, v.currentTime) - v.currentTime >
+                      0.1;
+                  reloading.current = !stillPlaying;
+                  setBusy(!stillPlaying);
                   return;
                 }
                 playbackFailed.current = true;
@@ -223,6 +231,8 @@ export function Player({
         position: startApplied.current ? v.currentTime : initial.current,
         ready: startApplied.current,
         seeking: v.seeking,
+        bufferedEnd: bufferedEndAt(v.buffered, v.currentTime),
+        duration: v.duration,
         active:
           wantsPlayback.current &&
           !playbackFailed.current &&
@@ -230,7 +240,12 @@ export function Player({
           navigator.onLine &&
           document.visibilityState === "visible",
       }),
+      refill: () => {
+        bufferRestartPosition.current = v.currentTime;
+        restartBuffering(v, hlsRef.current);
+      },
       recover: () => {
+        bufferRestartPosition.current = undefined;
         reloading.current = true;
         setRecovering(true);
         setBusy(true);
@@ -381,8 +396,16 @@ export function Player({
           setPlaying(false);
           save();
         }}
-        onWaiting={() => {
-          if (wantsPlayback.current) setBusy(true);
+        onWaiting={(event) => {
+          const v = event.currentTarget;
+          if (
+            wantsPlayback.current &&
+            !(
+              bufferRestartPosition.current !== undefined &&
+              bufferedEndAt(v.buffered, v.currentTime) - v.currentTime > 2
+            )
+          )
+            setBusy(true);
         }}
         onPlaying={() => {
           reloading.current = false;
@@ -404,6 +427,12 @@ export function Player({
         onTimeUpdate={(event) => {
           const v = event.currentTarget;
           if (v !== video.current) return;
+          if (
+            !v.seeking &&
+            bufferRestartPosition.current !== undefined &&
+            v.currentTime > bufferRestartPosition.current + 0.05
+          )
+            bufferRestartPosition.current = undefined;
           if (startApplied.current || live) setPosition(v.currentTime);
           if (Number.isFinite(v.duration)) setDuration(v.duration);
           if (Date.now() - lastSaved.current > 5000) {
