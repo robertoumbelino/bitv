@@ -114,8 +114,8 @@ export function Settings() {
               anterior serão removidos deste navegador.
             </p>
             <ConnectionForm
-              onConnect={async (url) => {
-                await connect(url);
+              onConnect={async (source) => {
+                await connect(source);
                 setChanging(false);
                 router.push("/");
               }}

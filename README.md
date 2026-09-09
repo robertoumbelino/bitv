@@ -17,6 +17,10 @@ Player pessoal de filmes, séries e TV ao vivo, feito com Next.js, React e TypeS
 
 O Bitv não fornece conteúdo, playlists ou contas. O preset Core Play contém apenas o endereço público do provedor, sem credenciais. A marca e a logo desse provedor pertencem aos seus respectivos titulares.
 
+O Core Play salva a identificação do provedor, usuário e senha; a URL de conexão é montada pelo app com o host atual (`http://aze11.com`). Configurações antigas do preset, salvas como URL completa em `cdc22.com` ou `aze11.com`, são convertidas automaticamente ao abrir a versão atualizada. Playlists personalizadas continuam guardando a URL completa.
+
+Para uma próxima troca de host, altere `CORE_PLAY_HOST` em `src/lib/connection.ts` e publique a nova versão. O cache registra a origem usada para gerar seus links e migra reprodução, episódios e EPG na reabertura, preservando os identificadores, favoritos, progresso e marcações de visto. A conta não precisa ser cadastrada novamente. Abas já abertas precisam ser recarregadas para receber a nova versão; não há consulta remota de configuração de hosts.
+
 ## Desenvolvimento
 
 Requer Node.js 22 e npm.

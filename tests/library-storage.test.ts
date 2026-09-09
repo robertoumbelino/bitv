@@ -1,4 +1,5 @@
 import "fake-indexeddb/auto";
+import { openDB } from "idb";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -154,6 +155,189 @@ test("refresh retains legacy episode references from M3U and cached Xtream detai
         ?.episode?.id,
       "new:9",
     );
+    await clearState();
+  }
+});
+
+test("opening a legacy Core Play library atomically migrates saved playback URLs without losing user data", async () => {
+  const episode = {
+    id: "ep:9",
+    title: "Episode",
+    season: 1,
+    number: 1,
+    streamUrl: "http://cdc22.com/series/user/pass/9.mp4",
+  };
+  const movie: Media = {
+    id: "movie:1",
+    kind: "movie",
+    title: "Movie",
+    category: "Drama",
+    adult: false,
+    streamUrl: "http://cdc22.com/movie/user/pass/1.mp4",
+    image: "https://images.example/poster.jpg",
+  };
+  const series: Media = {
+    id: "series:2",
+    kind: "series",
+    title: "Series",
+    category: "Drama",
+    adult: false,
+    episodes: [episode],
+  };
+  const state: SavedState = {
+    config: {
+      name: "cdc22.com",
+      url: "http://cdc22.com/get.php?username=user&password=pass&type=m3u_plus&output=hls",
+    },
+    library: {
+      sourceId: "original-source",
+      mode: "xtream",
+      updatedAt: 123,
+      items: [movie, series],
+      epgUrl: "http://cdc22.com/xmltv.php?username=user&password=pass",
+    },
+    favorites: [movie.id, series.id],
+    progress: {
+      [series.id]: {
+        mediaId: series.id,
+        episodeId: episode.id,
+        position: 125,
+        duration: 1000,
+        updatedAt: 120,
+      },
+    },
+    watched: { [movie.id]: { complete: true, episodes: [] } },
+    preferences: { showAdult: false, autoplayNext: true, volume: 0.5 },
+  };
+  await saveState(state);
+  await saveDetails("original-source:series:2", { episodes: [episode] });
+  const migrated = await readState();
+  assert.deepEqual(migrated.config, {
+    provider: "core-play",
+    name: "Core Play",
+    username: "user",
+    password: "pass",
+  });
+  assert.equal(migrated.library!.providerOrigin, "http://aze11.com");
+  const database = await openDB("bitv", 1);
+  assert.deepEqual(await database.get("state", "config"), migrated.config);
+  database.close();
+  assert.equal(migrated.library!.sourceId, state.library.sourceId);
+  assert.equal(migrated.library!.updatedAt, state.library.updatedAt);
+  assert.equal(migrated.library!.items[0].id, movie.id);
+  assert.equal(
+    migrated.library!.items[0].streamUrl,
+    "http://aze11.com/movie/user/pass/1.mp4",
+  );
+  assert.equal(migrated.library!.items[0].image, movie.image);
+  assert.equal(
+    migrated.library!.epgUrl,
+    "http://aze11.com/xmltv.php?username=user&password=pass",
+  );
+  const expectedEpisode = {
+    ...episode,
+    streamUrl: "http://aze11.com/series/user/pass/9.mp4",
+  };
+  assert.deepEqual(migrated.library!.items[1].episodes, [expectedEpisode]);
+  assert.deepEqual(await readDetails("original-source:series:2"), {
+    episodes: [expectedEpisode],
+  });
+  for (const field of [
+    "favorites",
+    "progress",
+    "watched",
+    "preferences",
+  ] as const)
+    assert.deepEqual(migrated[field], state[field]);
+  assert.deepEqual(await readState(), migrated);
+  await clearState();
+});
+
+test("provider accounts migrate cached links from any previous host without URL-only settings", async () => {
+  for (const mode of ["xtream", "m3u"] as const) {
+    // This origin is deliberately absent from the legacy host registry.
+    const previousOrigin = "http://previous-provider.example:8080";
+    const episode = {
+      id: "ep:stable",
+      title: "Episode",
+      season: 1,
+      number: 2,
+      streamUrl: `${previousOrigin}/series/user/pass/2.mp4`,
+    };
+    const state: SavedState = {
+      config: {
+        provider: "core-play",
+        name: "Core Play",
+        username: "user",
+        password: "pass",
+      },
+      library: {
+        sourceId: "stable-account",
+        updatedAt: 999,
+        mode,
+        providerOrigin: previousOrigin,
+        epgUrl: `${previousOrigin}/xmltv.php?username=user&password=pass`,
+        items: [
+          {
+            id: "series:stable",
+            kind: "series",
+            title: "Series",
+            category: "Drama",
+            adult: false,
+            episodes: [episode],
+            image: "https://cdn.example/poster.jpg",
+          },
+        ],
+      },
+      favorites: ["series:stable"],
+      progress: {
+        "series:stable": {
+          mediaId: "series:stable",
+          episodeId: episode.id,
+          position: 100,
+          duration: 1000,
+          updatedAt: 900,
+        },
+      },
+      watched: {
+        "series:stable": {
+          complete: false,
+          episodes: [episode.id],
+          episodePositions: { [episode.id]: "1:2" },
+        },
+      },
+      preferences: { showAdult: false, autoplayNext: true, volume: 0.7 },
+    };
+    await saveState(state);
+    await saveDetails("stable-account:series:stable", { episodes: [episode] });
+    const migrated = await readState();
+    assert.deepEqual(migrated.config, state.config);
+    assert.equal(migrated.library!.providerOrigin, "http://aze11.com");
+    assert.equal(migrated.library!.sourceId, state.library.sourceId);
+    assert.equal(
+      migrated.library!.items[0].image,
+      state.library.items[0].image,
+    );
+    assert.equal(
+      migrated.library!.epgUrl,
+      "http://aze11.com/xmltv.php?username=user&password=pass",
+    );
+    const expectedEpisode = {
+      ...episode,
+      streamUrl: "http://aze11.com/series/user/pass/2.mp4",
+    };
+    assert.deepEqual(migrated.library!.items[0].episodes, [expectedEpisode]);
+    assert.deepEqual(await readDetails("stable-account:series:stable"), {
+      episodes: [expectedEpisode],
+    });
+    for (const field of [
+      "favorites",
+      "progress",
+      "watched",
+      "preferences",
+    ] as const)
+      assert.deepEqual(migrated[field], state[field]);
+    assert.deepEqual(await readState(), migrated);
     await clearState();
   }
 });

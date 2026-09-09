@@ -1,4 +1,5 @@
 import { isAdult, stableId } from "@/lib/media";
+import { corePlayIdentityUrl } from "@/lib/connection";
 import type { Episode, Media } from "@/types/media";
 function resolveHttp(value: string, base: string): string | undefined {
   try {
@@ -90,7 +91,7 @@ export function parseM3U(
           items.push(item);
         }
         const episode: Episode = {
-          id: `ep:${stableId(streamUrl)}`,
+          id: `ep:${stableId(corePlayIdentityUrl(streamUrl))}`,
           title,
           season: episodeMatch ? Number(episodeMatch[1]) : 1,
           number: episodeMatch
@@ -106,7 +107,7 @@ export function parseM3U(
             ? "movie"
             : "channel";
         items.push({
-          id: `${kind}:${stableId(streamUrl)}`,
+          id: `${kind}:${stableId(corePlayIdentityUrl(streamUrl))}`,
           kind,
           title,
           category,

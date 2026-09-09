@@ -35,11 +35,12 @@ export interface Library {
   sourceId: string;
   mode: "m3u" | "xtream";
   epgUrl?: string;
+  // Origin used to build cached URLs, not the account's connection settings.
+  providerOrigin?: string;
 }
-export interface SourceConfig {
-  url: string;
-  name: string;
-}
+export type SourceConfig =
+  | { provider: "core-play"; username: string; password: string; name: string }
+  | { provider?: "m3u"; url: string; name: string };
 export interface Progress {
   mediaId: string;
   hiddenFromContinue?: boolean;

@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import Image from "next/image";
 import { ArrowRight, Eye, EyeOff, Link2, LoaderCircle } from "lucide-react";
-import { corePlayPlaylistUrl } from "@/lib/connection";
+import type { SourceConfig } from "@/types/media";
 
 export function ConnectionForm({
   onConnect,
@@ -12,7 +12,7 @@ export function ConnectionForm({
   submitLabel = "Entrar na minha biblioteca",
   showStatus = true,
 }: {
-  onConnect: (url: string) => Promise<void>;
+  onConnect: (source: SourceConfig | string) => Promise<void>;
   loading: string;
   error?: string;
   submitLabel?: string;
@@ -33,10 +33,15 @@ export function ConnectionForm({
       onSubmit={(event) => {
         event.preventDefault();
         if (!ready || loading) return;
-        const source =
+        const source: SourceConfig | string =
           provider === "m3u"
             ? url.trim()
-            : corePlayPlaylistUrl(username, password);
+            : {
+                provider: "core-play",
+                name: "Core Play",
+                username: username.trim(),
+                password,
+              };
         void onConnect(source).catch(() => {});
       }}
     >

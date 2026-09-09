@@ -10,7 +10,12 @@ import {
   type ReactNode,
 } from "react";
 import { api, setSource } from "@/lib/client-api";
-import { stableId } from "@/lib/media";
+import {
+  CORE_PLAY_HOST,
+  normalizeSourceConfig,
+  sourceIdentity,
+  sourceUrl,
+} from "@/lib/connection";
 import { loadCatalog } from "@/lib/client-library";
 import { LIBRARY_REFRESH_INTERVAL, startLibrarySync } from "@/lib/library-sync";
 import * as storage from "@/lib/storage";
@@ -36,7 +41,7 @@ interface LibraryContextValue {
   syncError: string;
   notice: string;
   index: Map<string, Media>;
-  connect: (url: string) => Promise<void>;
+  connect: (source: SourceConfig | string) => Promise<void>;
   refresh: () => Promise<void>;
   clear: () => Promise<void>;
   toggleFavorite: (id: string) => void;
@@ -83,7 +88,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         if (!active) return;
         if (state.config && state.library) {
           setConfig(state.config);
-          setSource(state.config.url);
+          setSource(sourceUrl(state.config));
           setLibrary(state.library);
         }
         setFavorites(state.favorites ?? []);
@@ -109,7 +114,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     [library],
   );
   const connect = useCallback(
-    async (url: string) => {
+    async (source: SourceConfig | string) => {
       if (operation.current)
         throw new Error("Uma atualização já está em andamento.");
       operation.current = true;
@@ -117,7 +122,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       setError("");
       setSyncError("");
       try {
-        const clean = url.trim();
+        const nextConfig = normalizeSourceConfig(source);
+        const clean = sourceUrl(nextConfig);
         const response = await api<{ mode: Library["mode"] }>("connect", {
           url: clean,
         });
@@ -126,20 +132,25 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         const { items, epgUrl } = await loadCatalog(response.mode);
         if (!items.length)
           throw new Error("Nenhum conteúdo foi encontrado nesta playlist.");
-        const sourceId = stableId(clean),
-          same = library?.sourceId === sourceId;
+        const same =
+          !!library &&
+          !!config &&
+          sourceIdentity(config) === sourceIdentity(nextConfig);
+        const sourceId = same ? library!.sourceId : sourceIdentity(nextConfig);
         const nextLibrary: Library = {
           items,
           updatedAt: Date.now(),
           sourceId,
           mode: response.mode,
           epgUrl,
+          ...(nextConfig.provider === "core-play" && {
+            providerOrigin: CORE_PLAY_HOST,
+          }),
         };
-        const nextConfig = { url: clean, name: new URL(clean).hostname };
         const nextFavorites = same ? favoritesRef.current : [],
           nextProgress = same ? progressRef.current : {};
         setLoading("Salvando sua biblioteca neste navegador…");
-        if (same) await storage.replaceLibrary(nextLibrary);
+        if (same) await storage.replaceLibrary(nextLibrary, nextConfig);
         else
           await storage.saveState({
             library: nextLibrary,
@@ -171,8 +182,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             : "Não foi possível importar a playlist.";
         setError(message);
         if (config) {
-          setSource(config.url);
-          await api("connect", { url: config.url, resume: true }).catch(
+          setSource(sourceUrl(config));
+          await api("connect", { url: sourceUrl(config), resume: true }).catch(
             () => {},
           );
         }
@@ -279,7 +290,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("focus", check);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [ready, config?.url, library?.sourceId]);
+  }, [ready, config, library?.sourceId]);
   const toggleFavorite = useCallback((id: string) => {
     setFavorites((current) => {
       const value = current.includes(id)

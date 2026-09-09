@@ -1,6 +1,17 @@
 import { openDB } from "idb";
-import type { SavedState, Media, Library, Watched } from "@/types/media";
+import type {
+  SavedState,
+  Media,
+  Library,
+  Watched,
+  SourceConfig,
+} from "@/types/media";
 import { reconcileWatchedEpisodes } from "../watched";
+import {
+  CORE_PLAY_HOST,
+  migrateCorePlayUrl,
+  normalizeSourceConfig,
+} from "../connection";
 const db = () =>
   openDB("bitv", 1, {
     upgrade(database) {
@@ -29,14 +40,75 @@ async function rememberWatchedEpisodes(
   return next;
 }
 
+function migrateMedia<T extends Partial<Media>>(
+  media: T,
+  previousOrigin?: string,
+): T {
+  return {
+    ...media,
+    ...(media.streamUrl && {
+      streamUrl: migrateCorePlayUrl(media.streamUrl, previousOrigin),
+    }),
+    ...(media.image && {
+      image: migrateCorePlayUrl(media.image, previousOrigin),
+    }),
+    ...(media.backdrop && {
+      backdrop: migrateCorePlayUrl(media.backdrop, previousOrigin),
+    }),
+    ...(media.episodes && {
+      episodes: media.episodes.map((episode) => ({
+        ...episode,
+        streamUrl: migrateCorePlayUrl(episode.streamUrl, previousOrigin),
+        ...(episode.image && {
+          image: migrateCorePlayUrl(episode.image, previousOrigin),
+        }),
+      })),
+    }),
+  };
+}
+
 export async function readState(): Promise<Partial<SavedState>> {
   const database = await db();
-  const tx = database.transaction(["state", "details"], "readonly");
+  const tx = database.transaction(["state", "details"], "readwrite");
   const entries = await tx.objectStore("state").getAllKeys();
   const values = await tx.objectStore("state").getAll();
   const state: Partial<SavedState> = Object.fromEntries(
     entries.map((key, i) => [String(key), values[i]]),
   );
+  if (state.config && state.library) {
+    const config = normalizeSourceConfig(state.config);
+    if (config.provider === "core-play") {
+      const previousOrigin =
+        state.library.providerOrigin ??
+        (state.config.provider !== "core-play"
+          ? new URL(state.config.url).origin
+          : undefined);
+      const needsMigration =
+        state.config.provider !== "core-play" ||
+        state.library.providerOrigin !== CORE_PLAY_HOST;
+      state.config = config;
+      if (needsMigration) {
+        state.library = {
+          ...state.library,
+          providerOrigin: CORE_PLAY_HOST,
+          items: state.library.items.map((media) =>
+            migrateMedia(media, previousOrigin),
+          ),
+          ...(state.library.epgUrl && {
+            epgUrl: migrateCorePlayUrl(state.library.epgUrl, previousOrigin),
+          }),
+        };
+        await tx.objectStore("state").put(state.config, "config");
+        await tx.objectStore("state").put(state.library, "library");
+        let cursor = await tx.objectStore("details").openCursor();
+        while (cursor) {
+          if (String(cursor.key).startsWith(`${state.library.sourceId}:`))
+            await cursor.update(migrateMedia(cursor.value, previousOrigin));
+          cursor = await cursor.continue();
+        }
+      }
+    }
+  }
   if (state.watched)
     state.watched = await rememberWatchedEpisodes(
       state.watched,
@@ -62,7 +134,7 @@ export async function saveState(state: SavedState) {
     await tx.objectStore("state").put(value, key);
   await tx.done;
 }
-export async function replaceLibrary(library: Library) {
+export async function replaceLibrary(library: Library, config?: SourceConfig) {
   const database = await db();
   const tx = database.transaction(["state", "details"], "readwrite");
   const current: Library | undefined = await tx
@@ -81,6 +153,7 @@ export async function replaceLibrary(library: Library) {
   );
   if (watched) await tx.objectStore("state").put(watched, "watched");
   await tx.objectStore("state").put(library, "library");
+  if (config) await tx.objectStore("state").put(config, "config");
   await tx.objectStore("details").clear();
   await tx.done;
 }
