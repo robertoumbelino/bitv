@@ -19,6 +19,7 @@ import { api } from "@/lib/client-api";
 import { clockLabel } from "@/lib/media";
 import { startPlaybackRecovery } from "@/lib/playback-recovery";
 import { bufferedEndAt, restartBuffering } from "@/lib/playback-buffer";
+import { startLivePlayback } from "@/lib/live-playback";
 import { useLibrary } from "./library-context";
 import { DropdownSelect } from "./dropdown-select";
 export function Player({
@@ -44,6 +45,10 @@ export function Player({
     reloading = useRef(true),
     playbackFailed = useRef(false);
   const bufferRestartPosition = useRef<number | undefined>(undefined);
+  const livePlayback = useRef<ReturnType<typeof startLivePlayback> | null>(
+    null,
+  );
+  const liveConnection = useRef(0);
   const [position, setPosition] = useState(0),
     [duration, setDuration] = useState(0),
     [volume, setVolume] = useState(preferences.volume),
@@ -118,6 +123,7 @@ export function Player({
     const v = video.current;
     if (!v || !url) return;
     let cancelled = false;
+    liveConnection.current++;
     bufferRestartPosition.current = undefined;
     reloading.current = true;
     setBusy(true);
@@ -148,6 +154,7 @@ export function Player({
               enableWorker: true,
               maxBufferLength: 30,
               backBufferLength: 30,
+              ...(live && { lowLatencyMode: false, liveSyncDurationCount: 3 }),
             });
             hlsRef.current = hls;
             hls.on(HlsClass.Events.MANIFEST_PARSED, () => {
@@ -157,10 +164,26 @@ export function Player({
                   index,
                 })),
               );
-              start();
+              if (!live) start();
             });
             hls.on(HlsClass.Events.ERROR, (_, data) => {
               if (data.fatal && !cancelled) {
+                if (
+                  live &&
+                  [
+                    HlsClass.ErrorTypes.NETWORK_ERROR,
+                    HlsClass.ErrorTypes.MEDIA_ERROR,
+                  ].includes(data.type) &&
+                  data.details !==
+                    HlsClass.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR
+                ) {
+                  livePlayback.current?.interrupt(
+                    data.type === HlsClass.ErrorTypes.MEDIA_ERROR
+                      ? "media"
+                      : "network",
+                  );
+                  return;
+                }
                 if (
                   !live &&
                   [
@@ -191,7 +214,7 @@ export function Player({
             hls.attachMedia(v);
           } else if (v.canPlayType("application/vnd.apple.mpegurl")) {
             v.src = result.url;
-            start();
+            if (!live) start();
           } else {
             playbackFailed.current = true;
             setError("Este navegador não suporta a reprodução deste stream.");
@@ -223,6 +246,85 @@ export function Player({
       v.load();
     };
   }, [url, live, attempt, recoveryAttempt, save]);
+  useEffect(() => {
+    const v = video.current;
+    if (!v || !url || !live) return;
+    let cancelled = false;
+    const controller = startLivePlayback({
+      snapshot: () => ({
+        active:
+          wantsPlayback.current &&
+          !playbackFailed.current &&
+          navigator.onLine &&
+          document.visibilityState === "visible",
+        paused: v.paused,
+        seeking: v.seeking,
+        ready: v.readyState >= 3 && !v.error,
+        position: v.currentTime,
+        bufferedEnd: bufferedEndAt(v.buffered, v.currentTime),
+        segmentDuration:
+          hlsRef.current?.latestLevelDetails?.targetduration ?? 6,
+        connection: liveConnection.current,
+      }),
+      play: () => {
+        const connection = liveConnection.current;
+        void v.play().catch((error: unknown) => {
+          if (
+            cancelled ||
+            connection !== liveConnection.current ||
+            !wantsPlayback.current
+          )
+            return;
+          if (
+            error instanceof DOMException &&
+            error.name === "NotAllowedError"
+          ) {
+            wantsPlayback.current = false;
+            reloading.current = false;
+            setPlaying(false);
+            setBusy(false);
+            setRecovering(false);
+          }
+          // Abort/decode failures remain subject to the bounded live watchdog.
+        });
+      },
+      buffering: (isRecovery) => {
+        reloading.current = true;
+        setRecovering(isRecovery);
+        setBusy(true);
+        v.pause();
+        setPlaying(false);
+      },
+      refill: () => {
+        bufferRestartPosition.current = v.currentTime;
+        restartBuffering(v, hlsRef.current);
+      },
+      reconnect: () => setRecoveryAttempt((value) => value + 1),
+      recovered: () => {
+        reloading.current = false;
+        setRecovering(false);
+        setBusy(false);
+      },
+      failed: () => {
+        playbackFailed.current = true;
+        wantsPlayback.current = false;
+        hlsRef.current?.stopLoad();
+        v.pause();
+        setRecovering(false);
+        setBusy(false);
+        setPlaying(false);
+        setError(
+          "Não foi possível recuperar a transmissão. Tente novamente em instantes.",
+        );
+      },
+    });
+    livePlayback.current = controller;
+    return () => {
+      cancelled = true;
+      controller.stop();
+      livePlayback.current = null;
+    };
+  }, [url, live, attempt]);
   useEffect(() => {
     const v = video.current;
     if (!v || !url || live) return;
@@ -303,6 +405,10 @@ export function Player({
     if (v) {
       if (!wantsPlayback.current || (!reloading.current && v.paused)) {
         wantsPlayback.current = true;
+        if (live) {
+          livePlayback.current?.resume();
+          return;
+        }
         void v
           .play()
           .catch(() =>
@@ -376,7 +482,7 @@ export function Player({
       <video
         ref={video}
         playsInline
-        preload="metadata"
+        preload={live ? "auto" : "metadata"}
         aria-label={episode?.title || media.title}
         onClick={() => {
           if (revealOnlyTouch.current) {
@@ -387,11 +493,25 @@ export function Player({
         }}
         onDoubleClick={toggleFullscreen}
         onPlay={() => {
+          if (live && !wantsPlayback.current) {
+            video.current?.pause();
+            return;
+          }
           wantsPlayback.current = true;
           setPlaying(true);
         }}
         onPause={() => {
           if (reloading.current && wantsPlayback.current) return;
+          // The browser can emit pause before ended/error. A live source ending
+          // unexpectedly is not an intentional user pause.
+          if (
+            live &&
+            wantsPlayback.current &&
+            (video.current?.ended || video.current?.error)
+          ) {
+            reloading.current = true;
+            return;
+          }
           wantsPlayback.current = false;
           setPlaying(false);
           save();
@@ -441,12 +561,23 @@ export function Player({
           }
         }}
         onEnded={() => {
+          if (live) {
+            reloading.current = true;
+            setBusy(true);
+            livePlayback.current?.interrupt("network");
+            return;
+          }
           wantsPlayback.current = false;
           save();
           setPlaying(false);
           if (preferences.autoplayNext) onNext?.();
         }}
         onError={() => {
+          if (live && [2, 3].includes(video.current?.error?.code ?? 0)) {
+            reloading.current = true;
+            livePlayback.current?.interrupt("media");
+            return;
+          }
           if (video.current?.getAttribute("src")) {
             if (!live && [2, 3].includes(video.current.error?.code ?? 0)) {
               reloading.current = true;
@@ -465,7 +596,13 @@ export function Player({
         <div className="player-center" role="status" aria-live="polite">
           <LoaderCircle className="spin" size={34} />
           <span>
-            {recovering ? "Recuperando reprodução…" : "Carregando vídeo…"}
+            {live
+              ? recovering
+                ? "Recuperando transmissão…"
+                : "Preparando transmissão…"
+              : recovering
+                ? "Recuperando reprodução…"
+                : "Carregando vídeo…"}
           </span>
         </div>
       )}
@@ -517,10 +654,10 @@ export function Player({
           )}
           <div className="control-row">
             <button
-              aria-label={playing ? "Pausar" : "Reproduzir"}
+              aria-label={playing || (live && busy) ? "Pausar" : "Reproduzir"}
               onClick={togglePlay}
             >
-              {playing ? (
+              {playing || (live && busy) ? (
                 <Pause fill="currentColor" />
               ) : (
                 <Play fill="currentColor" />
