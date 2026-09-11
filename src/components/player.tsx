@@ -70,14 +70,16 @@ export function Player({
     if (!canHideControls) return;
     const hideWhenIdle = () => {
       const controls = frame.current?.querySelector(".player-controls");
-      // Keep keyboard navigation, slider dragging and open quality menus usable.
-      if (
-        controls?.querySelector(
-          ':focus-visible, :active, [aria-expanded="true"]',
-        )
-      ) {
+      // Keep slider dragging and open quality menus usable. Focus alone can
+      // linger after a keyboard action, so it must not prevent the idle timeout.
+      if (controls?.querySelector(':active, [aria-expanded="true"]')) {
         controlsTimer.current = setTimeout(hideWhenIdle, 3000);
         return;
+      }
+      if (controls?.contains(document.activeElement)) {
+        // Keep shortcuts on the player instead of an invisible button/slider.
+        frame.current?.focus({ preventScroll: true });
+        clearTimeout(controlsTimer.current);
       }
       setControlsVisible(false);
     };
