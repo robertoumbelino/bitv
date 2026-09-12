@@ -337,6 +337,8 @@ export function Player({
         seeking: v.seeking,
         bufferedEnd: bufferedEndAt(v.buffered, v.currentTime),
         duration: v.duration,
+        segmentDuration:
+          hlsRef.current?.latestLevelDetails?.targetduration ?? 6,
         active:
           wantsPlayback.current &&
           !playbackFailed.current &&
