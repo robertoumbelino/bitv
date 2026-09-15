@@ -15,7 +15,8 @@ import { Player } from "@/components/player";
 import { WatchedButton } from "@/components/watched-button";
 import { durationLabel, nextEpisode } from "@/lib/media";
 export function Watch({ id }: { id: string }) {
-  const { index, progress, favorites, toggleFavorite } = useLibrary(),
+  const { index, progress, favorites, toggleFavorite, markWatched } =
+      useLibrary(),
     router = useRouter(),
     params = useSearchParams();
   // Keep the current playback source even if a background refresh changes the catalog.
@@ -46,11 +47,13 @@ export function Watch({ id }: { id: string }) {
     ? nextEpisode(media.episodes ?? [], episode.id)
     : undefined;
   const onNext = next
-    ? () =>
+    ? () => {
+        if (episode) markWatched(media, episode.id);
         router.replace(
           `/watch/${encodeURIComponent(id)}?episode=${encodeURIComponent(next.id)}`,
           { scroll: false },
-        )
+        );
+      }
     : undefined;
   if (!media.streamUrl && !episode)
     return (

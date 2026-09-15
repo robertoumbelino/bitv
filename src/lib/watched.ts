@@ -99,3 +99,13 @@ export function toggleWatched(
     );
   return next;
 }
+
+export function markWatched(
+  watched: Watched,
+  media: Media,
+  episodeId?: string,
+): Watched {
+  return isWatched(watched, media, episodeId)
+    ? watched
+    : toggleWatched(watched, media, episodeId);
+}

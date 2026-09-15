@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isWatched, toggleWatched } from "../src/lib/watched";
+import { isWatched, markWatched, toggleWatched } from "../src/lib/watched";
 import type { Media } from "../src/types/media";
 
 const movie: Media = {
@@ -42,6 +42,16 @@ test("series becomes watched only after every episode across seasons is marked",
   assert.equal(isWatched(partial, series), false);
   assert.equal(isWatched(partial, series, "ep:1"), false);
   assert.equal(isWatched(partial, series, "ep:2"), true);
+});
+
+test("marking an episode is idempotent when advancing to the next one", () => {
+  const marked = markWatched({}, series, "ep:1");
+  assert.equal(isWatched(marked, series, "ep:1"), true);
+  assert.equal(markWatched(marked, series, "ep:1"), marked);
+  assert.equal(
+    isWatched(markWatched(marked, series, "ep:1"), series, "ep:1"),
+    true,
+  );
 });
 
 test("marking a series from the catalog applies to episodes loaded later", () => {

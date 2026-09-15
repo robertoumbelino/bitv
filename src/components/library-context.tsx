@@ -19,7 +19,10 @@ import {
 import { loadCatalog } from "@/lib/client-library";
 import { LIBRARY_REFRESH_INTERVAL, startLibrarySync } from "@/lib/library-sync";
 import * as storage from "@/lib/storage";
-import { toggleWatched as toggleWatchedState } from "@/lib/watched";
+import {
+  markWatched as markWatchedState,
+  toggleWatched as toggleWatchedState,
+} from "@/lib/watched";
 import type {
   Library,
   Media,
@@ -48,6 +51,7 @@ interface LibraryContextValue {
   saveProgress: (progress: Progress) => void;
   removeFromContinue: (id: string) => void;
   toggleWatched: (media: Media, episodeId?: string) => void;
+  markWatched: (media: Media, episodeId?: string) => void;
   setPreferences: (prefs: Preferences) => void;
   notify: (message: string) => void;
   getDetails: (media: Media) => Promise<Media>;
@@ -349,6 +353,17 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       .saveField("watched", next)
       .catch(() => notify("Não foi possível salvar a marcação de visto."));
   }, []);
+  const markWatched = useCallback((media: Media, episodeId?: string) => {
+    const next = markWatchedState(watchedRef.current, media, episodeId);
+    if (next === watchedRef.current) return;
+    if (next[media.id])
+      next[media.id] = { ...next[media.id], updatedAt: Date.now() };
+    watchedRef.current = next;
+    setWatched(next);
+    void storage
+      .saveField("watched", next)
+      .catch(() => notify("Não foi possível salvar a marcação de visto."));
+  }, []);
   const setPreferences = useCallback((value: Preferences) => {
     updatePreferences(value);
     void storage
@@ -435,6 +450,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         saveProgress,
         removeFromContinue,
         toggleWatched,
+        markWatched,
         setPreferences,
         notify,
         getDetails,
