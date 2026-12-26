@@ -421,3 +421,31 @@ test("brief playback cannot reset the retry budget, but sustained playback can",
   assert.equal(healthy.counts().failures, 0);
   healthy.controller.stop();
 });
+
+test("a shared player keeps a growing download past 15s, but still recovers if it stops", () => {
+  const h = harness();
+  h.state.loadingSharedVideo = true;
+  for (let i = 0; i < 20; i++) {
+    h.state.bufferedEnd += 0.3;
+    h.advance(1000);
+  }
+  assert.equal(h.counts().attempts, 0);
+  h.advance(RECOVERY_TIMEOUT);
+  assert.equal(h.counts().attempts, 1);
+  h.controller.stop();
+});
+
+test("a growing shared download cannot suppress recovery forever or hide a media error", () => {
+  for (const failed of [false, true]) {
+    const h = harness();
+    h.state.loadingSharedVideo = true;
+    for (let i = 0; i < 60; i++) {
+      if (failed && i === 5) h.state.download = "failed";
+      h.state.bufferedEnd += 0.3;
+      h.advance(1000);
+      if (h.counts().attempts) break;
+    }
+    assert.equal(h.counts().attempts, 1);
+    h.controller.stop();
+  }
+});

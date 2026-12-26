@@ -1,6 +1,7 @@
 export const STALL_TIMEOUT = 3000;
 export const RECOVERY_TIMEOUT = 15000;
 const MAX_ATTEMPTS = 2;
+const MAX_SHARED_BUFFERING = 60000;
 const LOW_BUFFER_RESERVE = 15;
 const HEALTHY_BUFFER_RESERVE = LOW_BUFFER_RESERVE + 1;
 const LOWEST_PLAYABLE_RESERVE = 0;
@@ -55,6 +56,7 @@ export function startPlaybackRecovery({
   let growthWindowReserve: number | undefined;
   let decliningSamples = 0;
   let lastBufferGrowth = now();
+  let lastSharedGrowth = -Infinity;
   let lastRefill = -Infinity;
   let refillAttempts = 0;
   let pausedQuietSince: number | undefined;
@@ -86,6 +88,8 @@ export function startPlaybackRecovery({
       bufferEnd !== undefined &&
       lastBufferEnd !== undefined &&
       bufferEnd > lastBufferEnd + RESERVE_TOLERANCE;
+    if (state.loadingSharedVideo && bufferGrew && state.active)
+      lastSharedGrowth = time;
     if (bufferGrew && pausedQuietSince !== undefined) pausedQuietSince = time;
     if (bufferGrew || !state.active || state.seeking || !state.ready)
       lastBufferGrowth = time;
@@ -175,7 +179,15 @@ export function startPlaybackRecovery({
         attempts || (state.loadingSharedVideo && state.download !== "failed")
           ? RECOVERY_TIMEOUT
           : STALL_TIMEOUT;
-      if (time - lastProgress >= timeout) {
+      // A mobile player can keep downloading while its playhead is still.
+      // Do not destroy that request on the first timeout. Only new bytes
+      // earn more time, and a frozen decoder still has a hard deadline.
+      const downloading =
+        state.loadingSharedVideo &&
+        state.download !== "failed" &&
+        time - lastSharedGrowth < RECOVERY_TIMEOUT &&
+        time - lastProgress < MAX_SHARED_BUFFERING;
+      if (!downloading && time - lastProgress >= timeout) {
         lastProgress = time;
         if (attempts >= MAX_ATTEMPTS) {
           stopped = true;

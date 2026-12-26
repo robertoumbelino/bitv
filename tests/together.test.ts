@@ -773,3 +773,56 @@ test("touch guest keeps native speed, host follows and reports the guest's buffe
     guest.close();
   }
 });
+
+test("a stalled phone must advance before releasing the PC, even after reload and seek", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { a, b, flush } = link();
+  const pc = new TestVideo(),
+    phone = new TestVideo();
+  pc.currentTime = 4;
+  const host = startSync(
+    a,
+    false,
+    () => {},
+    () => {},
+  );
+  const guest = startSync(
+    b,
+    true,
+    () => {},
+    () => {},
+    true,
+  );
+  try {
+    host.attach(pc.element(), mediaHash);
+    flush();
+    guest.attach(phone.element(), "");
+    flush();
+    host.command("play", 4);
+    flush();
+    t.mock.timers.tick(2000);
+    flush();
+    assert.ok(pc.paused);
+    for (const event of [
+      "canplay",
+      "playing",
+      "emptied",
+      "loadedmetadata",
+      "seeked",
+      "playing",
+    ]) {
+      if (event === "emptied") phone.currentTime = 0;
+      phone.dispatchEvent(new Event(event));
+      t.mock.timers.tick(1000);
+      flush();
+      assert.ok(pc.paused, event + " alone does not prove playback");
+    }
+    phone.currentTime += 0.25;
+    phone.dispatchEvent(new Event("timeupdate"));
+    flush();
+    assert.ok(!pc.paused);
+  } finally {
+    host.close();
+    guest.close();
+  }
+});

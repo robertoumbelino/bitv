@@ -62,6 +62,7 @@ export function startSync(
   let waiting = false;
   let peerWaiting = false;
   let latency = 0;
+  let lastPosition = 0;
   let remoteSample: Sample | undefined;
   let sampledAt = 0;
   let lastState: Extract<Message, { type: "state" }> | undefined;
@@ -131,8 +132,10 @@ export function startSync(
     }
   }
   function seek(value: number) {
-    if (video && Number.isFinite(video.duration))
+    if (video && Number.isFinite(video.duration)) {
       video.currentTime = Math.min(video.duration, value);
+      lastPosition = video.currentTime;
+    }
   }
   function command(action: Command, position: number) {
     if (!video || !validPosition(position)) return;
@@ -267,6 +270,7 @@ export function startSync(
       !Object.hasOwn(playbackStates, info.status)
     )
       return;
+    const previous = remoteSample;
     remoteSample = info;
     sampledAt = performance.now();
     // On a touch device leave native playback alone. Only the host adjusts
@@ -284,7 +288,8 @@ export function startSync(
       !peerWaiting &&
       !v.seeking &&
       v.readyState >= 3 &&
-      info.status === "playing";
+      info.status === "playing" &&
+      (!previous || info.position > previous.position + 0.05);
     correctDrift(v, info.position + info.latency, running);
   }
 
@@ -384,7 +389,7 @@ export function startSync(
       lastCorrection = performance.now();
       waiting = false;
       peerWaiting = false;
-      let lastPosition = v.currentTime;
+      lastPosition = v.currentTime;
       let stalledTicks = 0;
       let resuming = false;
       function buffer(value: boolean) {
@@ -401,7 +406,13 @@ export function startSync(
         if (guest) send({ type: "buffer", waiting });
         else publish();
       }
-      const stall = () => buffer(true);
+      const resetPosition = () => {
+        lastPosition = v.currentTime;
+      };
+      const stall = () => {
+        if (mobileGuest) resetPosition();
+        buffer(true);
+      };
       const ready = () => {
         // A frozen media element can emit "playing" without advancing.
         if (resuming) return;
@@ -409,14 +420,21 @@ export function startSync(
         lastPosition = v.currentTime;
         buffer(false);
       };
+      const canPlay = () => {
+        // On iPhone these events also fire at a frozen frame. Once the
+        // host is waiting, only forward motion should release it.
+        if (mobileGuest && waiting && playing) return;
+        ready();
+      };
       const loaded = () => {
         resuming = false;
         if (guest) {
           // Some mobile players only preload metadata until the first tap.
           appliedSeek = undefined;
           if (lastState) follow(lastState);
+          if (mobileGuest) resetPosition();
           if (playing && v.readyState < 3) stall();
-          else ready();
+          else canPlay();
         } else publish();
       };
       const progressed = () => {
@@ -438,7 +456,9 @@ export function startSync(
             stalledTicks = 0;
           } else if (
             !v.seeking &&
-            Math.abs(v.currentTime - lastPosition) > 0.05
+            !v.paused &&
+            v.readyState >= 2 &&
+            v.currentTime > lastPosition + 0.05
           ) {
             resuming = false;
             ready();
@@ -472,8 +492,9 @@ export function startSync(
       v.addEventListener("waiting", stall);
       v.addEventListener("emptied", stall);
       v.addEventListener("error", stall);
-      v.addEventListener("canplay", ready);
-      v.addEventListener("playing", ready);
+      if (mobileGuest) v.addEventListener("seeked", resetPosition);
+      v.addEventListener("canplay", canPlay);
+      v.addEventListener("playing", canPlay);
       v.addEventListener("loadedmetadata", loaded);
       v.addEventListener("ended", ended);
       if (!guest) {
@@ -498,8 +519,9 @@ export function startSync(
         v.removeEventListener("timeupdate", progressed);
         v.removeEventListener("emptied", stall);
         v.removeEventListener("error", stall);
-        v.removeEventListener("canplay", ready);
-        v.removeEventListener("playing", ready);
+        v.removeEventListener("seeked", resetPosition);
+        v.removeEventListener("canplay", canPlay);
+        v.removeEventListener("playing", canPlay);
         v.removeEventListener("loadedmetadata", loaded);
         v.removeEventListener("ended", ended);
         v.playbackRate = 1;
