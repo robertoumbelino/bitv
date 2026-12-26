@@ -50,9 +50,13 @@ O build usa `output: 'export'` do Next.js. O script de pós-build cria `out/200.
 
 A publicação usa explicitamente **HTTP**, pois o preset atual consulta um provedor HTTP. Hospedar a página em HTTPS não torna os endereços do provedor seguros: o navegador pode bloquear essas chamadas como conteúdo misto. HTTP não criptografa a conexão. O acesso direto também depende de o provedor permitir CORS, inclusive nos recursos HLS.
 
+## Vídeo flutuante
+
+Use **Vídeo flutuante**, ao lado de tela cheia, para continuar assistindo sobre outros apps. Para sair, use **Voltar ao player**. O botão aparece quando o navegador oferece esse recurso para o vídeo. A abertura automática ao trocar de app ou aba depende do navegador e das permissões do aparelho. Se ela não acontecer, toque no botão antes de sair do Bitv.
+
 ## Compartilhar uma transmissão
 
-No player, clique em **Compartilhar transmissão**, ao lado de tela cheia, e envie o link copiado. Quem abrir o link pode assistir ao filme, episódio selecionado ou canal sem conectar uma playlist. A página compartilhada não lê nem altera a biblioteca local.
+No player, clique em **Compartilhar transmissão** e envie o link copiado. Quem abrir o link pode assistir ao filme, episódio selecionado ou canal sem conectar uma playlist. A página compartilhada não lê nem altera a biblioteca local.
 
 O link leva o endereço da transmissão no trecho depois de `#share=`. Esse trecho não vai na requisição ao site do Bitv. **Qualquer pessoa com o link pode recuperar os dados de acesso que o provedor inclui no endereço**, inclusive usuário e senha no Core Play. Envie apenas a pessoas de confiança. O Bitv não consegue restringir o uso dessas credenciais a um único vídeo nem revogar o link. A reprodução depende da validade do endereço e dos limites de conexão do provedor.
 

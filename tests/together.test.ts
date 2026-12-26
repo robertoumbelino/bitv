@@ -1050,3 +1050,152 @@ test("phone prepares a short contiguous reserve once, without holding idle or fu
     }
   }
 });
+
+test("short buffered host seeks don't pause the phone but sustained stalls do", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { a, b, flush } = link();
+  const pc = new TestVideo(),
+    phone = new TestVideo();
+  const host = startSync(
+    a,
+    false,
+    () => {},
+    () => {},
+  );
+  const guest = startSync(
+    b,
+    true,
+    () => {},
+    () => {},
+    true,
+  );
+  try {
+    host.attach(pc.element(), mediaHash);
+    flush();
+    guest.attach(phone.element(), "");
+    flush();
+    await guest.authorize();
+    flush();
+    host.command("play", 0);
+    flush();
+    pc.seeking = true;
+    pc.dispatchEvent(new Event("waiting"));
+    t.mock.timers.tick(200);
+    flush();
+    assert.ok(!phone.paused);
+    pc.dispatchEvent(new Event("canplay"));
+    t.mock.timers.tick(500);
+    flush();
+    assert.ok(!phone.paused);
+    pc.dispatchEvent(new Event("waiting"));
+    t.mock.timers.tick(400);
+    flush();
+    assert.ok(phone.paused);
+    pc.seeking = false;
+    pc.dispatchEvent(new Event("playing"));
+    flush();
+    assert.ok(!phone.paused);
+  } finally {
+    host.close();
+    guest.close();
+  }
+});
+
+test("a visible frozen iPhone retries once with data, never while in PiP, then releases PC on motion", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { a, b, flush } = link();
+  const pc = new TestVideo(),
+    phone = new TestVideo();
+  const host = startSync(
+    a,
+    false,
+    () => {},
+    () => {},
+  );
+  const guest = startSync(
+    b,
+    true,
+    () => {},
+    () => {},
+    true,
+  );
+  try {
+    host.attach(pc.element(), mediaHash);
+    flush();
+    guest.attach(phone.element(), "");
+    flush();
+    await guest.authorize();
+    flush();
+    let plays = 0;
+    phone.play = async () => {
+      plays++;
+      phone.paused = false;
+    };
+    host.command("play", 0);
+    flush();
+    const tick = () => {
+      t.mock.timers.tick(1000);
+      flush();
+    };
+    Object.assign(phone, { webkitPresentationMode: "picture-in-picture" });
+    for (let i = 0; i < 5; i++) tick();
+    assert.equal(plays, 1);
+    assert.ok(pc.paused);
+    Object.assign(phone, { webkitPresentationMode: "inline" });
+    for (let i = 0; i < 6; i++) tick();
+    assert.equal(plays, 2);
+    assert.equal(phone.currentTime, 0);
+    assert.ok(pc.paused);
+    phone.currentTime = 0.3;
+    phone.dispatchEvent(new Event("timeupdate"));
+    flush();
+    assert.ok(!pc.paused);
+  } finally {
+    host.close();
+    guest.close();
+  }
+});
+
+test("native floating video controls sync both ways without turning buffering into a pause command", () => {
+  const { a, b, flush } = link();
+  const pc = new TestVideo(),
+    phone = new TestVideo();
+  Object.assign(phone, { webkitPresentationMode: "picture-in-picture" });
+  const host = startSync(
+    a,
+    false,
+    () => {},
+    () => {},
+  );
+  const guest = startSync(
+    b,
+    true,
+    () => {},
+    () => {},
+  );
+  try {
+    host.attach(pc.element(), mediaHash);
+    flush();
+    guest.attach(phone.element(), "");
+    flush();
+    phone.paused = false;
+    phone.dispatchEvent(new Event("play"));
+    flush();
+    assert.ok(!pc.paused);
+    pc.dispatchEvent(new Event("waiting"));
+    flush();
+    assert.ok(phone.paused);
+    phone.dispatchEvent(new Event("pause"));
+    flush();
+    pc.dispatchEvent(new Event("canplay"));
+    flush();
+    assert.ok(!pc.paused && !phone.paused);
+    phone.paused = true;
+    phone.dispatchEvent(new Event("pause"));
+    flush();
+    assert.ok(pc.paused);
+  } finally {
+    host.close();
+    guest.close();
+  }
+});

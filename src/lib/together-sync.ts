@@ -1,3 +1,4 @@
+import { isFloating } from "./picture-in-picture";
 import { readShare } from "./share";
 import { bufferedEndAt } from "./playback-buffer";
 
@@ -514,11 +515,46 @@ export function startSync(
       const resetPosition = () => {
         lastPosition = v.currentTime;
       };
+      let waitTimer: ReturnType<typeof setTimeout> | undefined;
+      const clearWait = () => {
+        clearTimeout(waitTimer);
+        waitTimer = undefined;
+      };
       const stall = () => {
+        clearWait();
         if (mobileGuest) resetPosition();
         buffer(true);
       };
+      const onWaiting = () => {
+        // Aligning the host to a phone can emit waiting and canplay in the
+        // same turn. Don't pause the phone for a seek inside the PC buffer.
+        if (
+          !guest &&
+          v.seeking &&
+          bufferedEndAt(v.buffered, v.currentTime) > v.currentTime + 0.5
+        ) {
+          waitTimer ??= setTimeout(stall, 350);
+          return;
+        }
+        stall();
+      };
+      const nativeControl = () => {
+        // Native PiP buttons bypass the custom player. A programmatic
+        // pause for buffering must not become a shared pause command.
+        if (
+          access !== "ready" ||
+          v.ended ||
+          v.error ||
+          peerWaiting ||
+          waiting ||
+          v.paused !== playing ||
+          !isFloating(v)
+        )
+          return;
+        command(v.paused ? "pause" : "play", v.currentTime);
+      };
       const ready = () => {
+        clearWait();
         // A frozen media element can emit "playing" without advancing.
         if (resuming) return;
         stalledTicks = 0;
@@ -577,13 +613,17 @@ export function startSync(
             stall();
             // Try waking a stalled decoder once, without reloading the stream.
             if (
-              !mobileGuest &&
+              (!mobileGuest ||
+                (stalledTicks >= 4 &&
+                  bufferedEndAt(v.buffered, v.currentTime) >=
+                    v.currentTime + 2)) &&
               !resuming &&
               !v.paused &&
               !v.seeking &&
               !v.error &&
               v.readyState >= 3 &&
-              !v.ownerDocument?.hidden
+              !v.ownerDocument?.hidden &&
+              !isFloating(v)
             ) {
               resuming = true;
               starting = undefined;
@@ -600,7 +640,9 @@ export function startSync(
           publish();
         }
       };
-      v.addEventListener("waiting", stall);
+      v.addEventListener("waiting", onWaiting);
+      v.addEventListener("play", nativeControl);
+      v.addEventListener("pause", nativeControl);
       v.addEventListener("emptied", stall);
       v.addEventListener("error", stall);
       if (mobileGuest) {
@@ -631,7 +673,10 @@ export function startSync(
         checkProgress = undefined;
         pendingMedia = undefined;
         starting = undefined;
-        v.removeEventListener("waiting", stall);
+        clearWait();
+        v.removeEventListener("waiting", onWaiting);
+        v.removeEventListener("play", nativeControl);
+        v.removeEventListener("pause", nativeControl);
         v.removeEventListener("timeupdate", progressed);
         v.removeEventListener("emptied", stall);
         v.removeEventListener("error", stall);

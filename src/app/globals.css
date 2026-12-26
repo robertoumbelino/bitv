@@ -3255,3 +3255,23 @@ html[data-remote] {
     display: none;
   }
 }
+
+.control-row .floating-button[aria-pressed="true"] {
+  color: var(--mint);
+}
+@media (max-width: 480px) {
+  .control-row:has(.floating-button) {
+    gap: 4px;
+  }
+  .control-row:has(.floating-button):has(.quality-select) .player-time > span {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  .control-row:has(.floating-button):has(.quality-select) .player-time {
+    display: none;
+  }
+  .control-row:has(.floating-button):has(.quality-select) .quality-select {
+    width: 64px;
+  }
+}

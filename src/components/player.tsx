@@ -24,6 +24,8 @@ import { useOptionalLibrary } from "./library-context";
 import { shareUrl } from "@/lib/share";
 import { TogetherControls } from "./together-controls";
 import type { Together } from "./use-together";
+import { FloatingButton } from "./floating-button";
+import { isFloating } from "@/lib/picture-in-picture";
 import { ShareButton } from "./share-button";
 import { remoteKey } from "@/lib/remote";
 import { DropdownSelect } from "./dropdown-select";
@@ -308,7 +310,7 @@ export function Player({
           wantsPlayback.current &&
           !playbackFailed.current &&
           navigator.onLine &&
-          document.visibilityState === "visible",
+          (document.visibilityState === "visible" || isFloating(v)),
         paused: v.paused,
         seeking: v.seeking,
         ready: v.readyState >= 3 && !v.error,
@@ -404,11 +406,11 @@ export function Player({
           !playbackFailed.current &&
           !v.ended &&
           navigator.onLine &&
-          document.visibilityState === "visible",
+          (document.visibilityState === "visible" || isFloating(v)),
       }),
       refill: () => {
         // A native refill seeks even when frames are still advancing.
-        if (sync?.mobileGuest && !hlsRef.current) return;
+        if (sync && !hlsRef.current) return;
         bufferRestartPosition.current = v.currentTime;
         restartBuffering(v, hlsRef.current);
       },
@@ -441,7 +443,7 @@ export function Player({
       recovery.stop();
       vodPlayback.current = null;
     };
-  }, [url, live, attempt, sync?.guest, sync?.mobileGuest]);
+  }, [url, live, attempt, sync]);
   useEffect(() => {
     const handler = () =>
       setFullscreen(document.fullscreenElement === frame.current);
@@ -640,8 +642,12 @@ export function Player({
           togglePlay();
         }}
         onDoubleClick={toggleFullscreen}
-        onPlay={() => {
-          if (live && !wantsPlayback.current) {
+        onPlay={(event) => {
+          if (
+            live &&
+            !wantsPlayback.current &&
+            !isFloating(event.currentTarget)
+          ) {
             video.current?.pause();
             return;
           }
@@ -939,6 +945,7 @@ export function Player({
               />
             )}
             <ShareButton media={media} episode={episode} />
+            <FloatingButton video={video} disabled={access !== "ready"} />
             <button
               aria-label={immersive ? "Sair da tela cheia" : "Tela cheia"}
               onClick={toggleFullscreen}
