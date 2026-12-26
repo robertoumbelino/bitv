@@ -5,6 +5,7 @@ import {
   parseCode,
   readInvitation,
 } from "../src/lib/together-code";
+import { invitationFromRoute, invitationUrl } from "../src/lib/together-link";
 import { startSync, type SharedItem } from "../src/lib/together-sync";
 import { shareUrl } from "../src/lib/share";
 
@@ -252,11 +253,29 @@ test("mobile invitations and answers use one compact alphanumeric token and reta
     );
   }
 });
+test("mobile invite links keep the entire code in the path without a hash", () => {
+  const code = encodeCode(invitationId, exampleSdp);
+  const link = invitationUrl("http://bitv.surge.sh", code);
+  assert.match(link, /^http:\/\/bitv\.surge\.sh\/j\/[A-Za-z0-9]+$/);
+  const url = new URL(link);
+  assert.equal(invitationFromRoute(url.pathname, url.hash), code);
+  assert.equal(readInvitation(link), code);
+  assert.equal(readInvitation(link + "/?source=chat"), code);
+  assert.equal(
+    readInvitation(link.slice(0, 70) + "\n" + link.slice(70) + "."),
+    code,
+  );
+  assert.equal(invitationFromRoute("/j", ""), "");
+  assert.equal(invitationFromRoute("/j/", ""), "");
+  assert.equal(invitationFromRoute("/", "#share=video"), undefined);
+  assert.equal(invitationFromRoute("/watch/series", ""), undefined);
+});
 test("truncated invitations fall back to manual paste instead of attempting a connection", () => {
   const code = encodeCode(invitationId, exampleSdp);
   for (const input of [
     "",
     "http://bitv.surge.sh/j",
+    "http://bitv.surge.sh/j/" + code.slice(0, -1),
     "#",
     code.slice(0, 30),
     code.slice(0, -1),

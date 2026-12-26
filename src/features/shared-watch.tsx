@@ -4,13 +4,11 @@ import { Player } from "@/components/player";
 import { Users, LoaderCircle } from "lucide-react";
 import { useTogether } from "@/components/use-together";
 import { CopyCode } from "@/components/together-controls";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { readInvitation } from "@/lib/together-code";
-import { useRouter } from "@/lib/navigation";
 import { readShare } from "@/lib/share";
 
-function PasteInvitation() {
-  const router = useRouter();
+function PasteInvitation({ onPaste }: { onPaste: (code: string) => void }) {
   const [invalid, setInvalid] = useState(false);
   return (
     <form
@@ -21,7 +19,7 @@ function PasteInvitation() {
         );
         const code = readInvitation(text);
         if (!code) return setInvalid(true);
-        router.replace("/j#" + code);
+        onPaste(code);
       }}
     >
       <label htmlFor="join-link">Convite incompleto</label>
@@ -54,17 +52,16 @@ function PasteInvitation() {
 
 export function SharedWatch({
   hash,
-  joining,
+  invitationCode,
 }: {
   hash: string;
-  joining: boolean;
+  invitationCode?: string;
 }) {
-  const invitation = useMemo(
-    () => (joining ? readInvitation(hash) : undefined),
-    [joining, hash],
+  const [invitation, setInvitation] = useState(() =>
+    invitationCode ? readInvitation(invitationCode) : null,
   );
   const room = useTogether(invitation ?? undefined);
-  if (joining && !room.item)
+  if (invitationCode !== undefined && !room.item)
     return (
       <main className="duo-lobby">
         <Brand />
@@ -74,7 +71,7 @@ export function SharedWatch({
             <h1>Assistir juntos</h1>
           </header>
           {!invitation ? (
-            <PasteInvitation />
+            <PasteInvitation onPaste={setInvitation} />
           ) : (
             room.phase === "idle" && (
               <>

@@ -6,6 +6,7 @@ export const metadata: Metadata = {
   description:
     "Seu espaço para filmes, séries e TV ao vivo. Conecte sua própria playlist e dê o play.",
   robots: { index: false, follow: false },
+  referrer: "no-referrer",
   openGraph: {
     type: "website",
     locale: "pt_BR",

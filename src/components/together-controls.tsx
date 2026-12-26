@@ -125,7 +125,8 @@ export function TogetherControls({
             {room.phase === "ready" && (
               <>
                 <p>
-                  Envie o convite para uma pessoa e mantenha esta aba aberta.
+                  O convite pode revelar seu IP. Envie só para quem você confia
+                  e mantenha esta aba aberta.
                 </p>
                 <CopyCode value={room.code} label="Copiar convite" />
                 <form

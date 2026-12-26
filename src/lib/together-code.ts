@@ -1,4 +1,5 @@
 import { deflateSync, inflateSync, strFromU8, strToU8 } from "fflate";
+import { invitationFromRoute } from "./together-link";
 
 // V1's preset dictionary is part of the wire format. Common SDP lines take
 // only a few bytes, while uncommon lines and every ICE candidate survive.
@@ -92,12 +93,15 @@ export function parseCode(input: string) {
 }
 
 export function readInvitation(value: string) {
-  const code = value
-    .slice(value.lastIndexOf("#") + 1)
+  const input = value
     .replace(/[\s\u200B]/g, "")
-    .replace(/^together=/, "")
     .replace(/[.,;!?]+$/, "");
   try {
+    let code = input;
+    if (/^(https?:\/\/|\/|#)/i.test(input)) {
+      const url = new URL(input, "http://localhost/j");
+      code = invitationFromRoute(url.pathname, url.hash) ?? "";
+    }
     const { sdp } = parseCode(code);
     return sdp.includes("a=candidate:") ? code : null;
   } catch {

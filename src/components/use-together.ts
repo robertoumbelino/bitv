@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { createPeer } from "@/lib/together-peer";
+import { invitationUrl } from "@/lib/together-link";
 import { startSync, type SharedItem } from "@/lib/together-sync";
 
 export type Together = ReturnType<typeof useTogether>;
@@ -74,7 +75,7 @@ export function useTogether(invitation?: string) {
       active.current = { peer };
       const description = await peer.prepare();
       if (active.current?.peer !== peer || active.current.sync) return;
-      setCode(guest ? description : location.origin + "/j#" + description);
+      setCode(guest ? description : invitationUrl(location.origin, description));
       setPhase("ready");
     } catch {
       if (peer && active.current?.peer !== peer) return;

@@ -21,6 +21,7 @@ import {
 } from "./use-remote-navigation";
 import { Brand } from "./brand";
 import { sharePrefix } from "@/lib/share";
+import { invitationFromRoute } from "@/lib/together-link";
 import { LibraryProvider, useLibrary } from "./library-context";
 import { Onboarding } from "@/features/onboarding";
 import { Home } from "@/features/home";
@@ -51,10 +52,15 @@ export function AppShell() {
   const hash = useHash();
   const path = usePathname();
   if (hash === null) return <div className="app-loading">Carregando Bitv…</div>;
-  const joining =
-    path === "/j" || path === "/j/" || hash.startsWith("#together=");
-  if (hash.startsWith(sharePrefix) || joining)
-    return <SharedWatch key={hash} hash={hash} joining={joining} />;
+  const invitation = invitationFromRoute(path, hash);
+  if (hash.startsWith(sharePrefix) || invitation !== undefined)
+    return (
+      <SharedWatch
+        key={invitation ?? hash}
+        hash={hash}
+        invitationCode={invitation}
+      />
+    );
   return (
     <LibraryProvider>
       <LibraryShell />
