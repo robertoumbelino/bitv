@@ -3093,6 +3093,22 @@ html[data-remote] {
 }
 
 /* Assistir juntos */
+.duo-approval {
+  z-index: 2;
+  background: #020403c9;
+  text-align: center;
+  padding: 12px;
+  gap: 10px;
+}
+.duo-approval .button {
+  pointer-events: auto;
+}
+.duo-approval .button:disabled,
+.player-controls button:disabled,
+.player-controls input:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
 .control-row .duo-button {
   gap: 7px;
   font-size: 12px;

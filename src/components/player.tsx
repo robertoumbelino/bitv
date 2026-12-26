@@ -111,6 +111,8 @@ export function Player({
   const live = media.kind === "channel",
     url = episode?.streamUrl || media.streamUrl;
   const sync = room?.sync;
+  const access = room?.access ?? "ready";
+  const needsApproval = access !== "ready" && access !== "waiting";
   const nextRef = useRef(onNext);
   nextRef.current = onNext;
   const canAdvance = !!onNext;
@@ -474,12 +476,13 @@ export function Player({
   }, [save]);
   const retry = () => {
     playbackFailed.current = false;
-    wantsPlayback.current = true;
+    wantsPlayback.current = access === "ready";
     setRecovering(false);
     setAttempt((a) => a + 1);
     frame.current?.focus({ preventScroll: true });
   };
   const togglePlay = () => {
+    if (access !== "ready") return;
     const v = video.current;
     if (v) {
       if (sync) {
@@ -757,7 +760,29 @@ export function Player({
           {room.status}
         </div>
       )}
-      {busy && !error && (
+      {needsApproval && !error && (!busy || access !== "required") && (
+        <div className="player-center duo-approval">
+          <button
+            type="button"
+            className="button primary"
+            disabled={access === "starting"}
+            onClick={() => void sync?.authorize()}
+          >
+            {access === "starting" ? (
+              <LoaderCircle size={18} className="spin" />
+            ) : (
+              <Play size={18} fill="currentColor" />
+            )}
+            {access === "starting" ? "Liberando…" : "Liberar reprodução"}
+          </button>
+          <span>
+            {access === "retry"
+              ? "O navegador pediu outro toque. Tente de novo."
+              : "Depois, qualquer um dos dois pode dar play."}
+          </span>
+        </div>
+      )}
+      {busy && !error && (!needsApproval || access === "required") && (
         <div className="player-center" role="status" aria-live="polite">
           <LoaderCircle className="spin" size={34} />
           <span>
@@ -771,7 +796,7 @@ export function Player({
           </span>
         </div>
       )}
-      {!busy && !playing && !error && (
+      {access === "ready" && !busy && !playing && !error && (
         <button
           className="big-play"
           aria-label="Reproduzir"
@@ -795,6 +820,7 @@ export function Player({
           {!live && (
             <input
               className="seek"
+              disabled={access !== "ready"}
               aria-label="Posição do vídeo"
               type="range"
               min="0"
@@ -811,6 +837,7 @@ export function Player({
           )}
           <div className="control-row">
             <button
+              disabled={access !== "ready"}
               aria-label={playing || (live && busy) ? "Pausar" : "Reproduzir"}
               onClick={togglePlay}
             >
@@ -823,6 +850,7 @@ export function Player({
             {!live && (
               <>
                 <button
+                  disabled={access !== "ready"}
                   className="skip-control"
                   aria-label="Voltar 10 segundos"
                   onClick={() => skip(-10)}
@@ -830,6 +858,7 @@ export function Player({
                   <RotateCcw size={20} />
                 </button>
                 <button
+                  disabled={access !== "ready"}
                   className="skip-control"
                   aria-label="Avançar 10 segundos"
                   onClick={() => skip(10)}

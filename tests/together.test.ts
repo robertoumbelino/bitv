@@ -666,7 +666,7 @@ test("simultaneous waiting keeps both downloads active until one player is ready
   }
 });
 
-test("a tap before metadata survives loading before the host can answer", () => {
+test("a tap before metadata survives loading before the host can answer", async () => {
   const { a, b, flush } = link();
   const pc = new TestVideo(),
     phone = new TestVideo();
@@ -693,6 +693,8 @@ test("a tap before metadata survives loading before the host can answer", () => 
     flush();
     guest.attach(phone.element(), "");
     flush();
+    await guest.authorize();
+    flush();
     guest.command("play", 0);
     phone.readyState = 1;
     phone.dispatchEvent(new Event("loadedmetadata"));
@@ -710,7 +712,7 @@ test("a tap before metadata survives loading before the host can answer", () => 
   }
 });
 
-test("touch guest keeps native speed, host follows and reports the guest's buffer", (t) => {
+test("touch guest keeps native speed, host follows and reports the guest's buffer", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { a, b, flush } = link();
   const pc = new TestVideo(),
@@ -739,7 +741,10 @@ test("touch guest keeps native speed, host follows and reports the guest's buffe
     flush();
     guest.attach(phone.element(), "");
     flush();
+    await guest.authorize();
+    flush();
     assert.equal(phone.currentTime, 0);
+    plays = 0;
     guest.command("play", 0);
     flush();
     for (let i = 1; i <= 6; i++) {
@@ -774,7 +779,7 @@ test("touch guest keeps native speed, host follows and reports the guest's buffe
   }
 });
 
-test("a stalled phone must advance before releasing the PC, even after reload and seek", (t) => {
+test("a stalled phone must advance before releasing the PC, even after reload and seek", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { a, b, flush } = link();
   const pc = new TestVideo(),
@@ -797,6 +802,8 @@ test("a stalled phone must advance before releasing the PC, even after reload an
     host.attach(pc.element(), mediaHash);
     flush();
     guest.attach(phone.element(), "");
+    flush();
+    await guest.authorize();
     flush();
     host.command("play", 4);
     flush();
@@ -821,6 +828,136 @@ test("a stalled phone must advance before releasing the PC, even after reload an
     phone.dispatchEvent(new Event("timeupdate"));
     flush();
     assert.ok(!pc.paused);
+  } finally {
+    host.close();
+    guest.close();
+  }
+});
+
+test("mobile approval uses the actual player, waits for success and unlocks controls on both sides", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { a, b, flush } = link();
+  const pc = new TestVideo(),
+    phone = new TestVideo();
+  const pcAccess: string[] = [],
+    phoneAccess: string[] = [];
+  let status = "";
+  const host = startSync(
+    a,
+    false,
+    () => {},
+    (text) => {
+      status = text;
+    },
+    false,
+    (value) => pcAccess.push(value),
+  );
+  const guest = startSync(
+    b,
+    true,
+    () => {},
+    () => {},
+    true,
+    (value) => phoneAccess.push(value),
+  );
+  try {
+    host.attach(pc.element(), mediaHash);
+    flush();
+    guest.attach(phone.element(), "");
+    flush();
+    assert.match(status, /liberar a reprodução/);
+    host.command("play", 0);
+    flush();
+    assert.ok(pc.paused && phone.paused);
+    let grant!: () => void;
+    phone.play = () =>
+      new Promise<void>((resolve) => {
+        phone.paused = false;
+        grant = resolve;
+      });
+    const activation = guest.authorize();
+    assert.equal(phone.paused, false, "play is called in the tap handler");
+    phone.dispatchEvent(new Event("playing"));
+    t.mock.timers.tick(3000);
+    flush();
+    assert.equal(
+      phone.paused,
+      false,
+      "periodic state must not abort activation",
+    );
+    assert.equal(pcAccess.at(-1), "waiting");
+    grant();
+    await activation;
+    flush();
+    assert.ok(pc.paused && phone.paused);
+    assert.equal(status, "");
+    assert.deepEqual(phoneAccess, ["required", "starting", "ready"]);
+    assert.deepEqual(pcAccess, ["waiting", "ready"]);
+    phone.play = TestVideo.prototype.play;
+    host.command("play", 0);
+    flush();
+    assert.ok(!pc.paused && !phone.paused);
+    guest.command("pause", 0);
+    flush();
+    assert.ok(pc.paused && phone.paused);
+    guest.command("play", 0);
+    flush();
+    assert.ok(!pc.paused && !phone.paused);
+    assert.equal(phoneAccess.length, 3);
+  } finally {
+    host.close();
+    guest.close();
+  }
+});
+
+test("a denied mobile activation stays locked and a later browser restriction can be retried", async () => {
+  const { a, b, flush } = link();
+  const pc = new TestVideo(),
+    phone = new TestVideo();
+  const changes: string[] = [];
+  const host = startSync(
+    a,
+    false,
+    () => {},
+    () => {},
+  );
+  const guest = startSync(
+    b,
+    true,
+    () => {},
+    () => {},
+    true,
+    (v) => changes.push(v),
+  );
+  const blocked = async () => {
+    throw new DOMException("blocked", "NotAllowedError");
+  };
+  try {
+    host.attach(pc.element(), mediaHash);
+    flush();
+    guest.attach(phone.element(), "");
+    flush();
+    phone.play = blocked;
+    await guest.authorize();
+    flush();
+    assert.equal(changes.at(-1), "retry");
+    host.command("play", 0);
+    flush();
+    assert.ok(pc.paused && phone.paused);
+    phone.play = TestVideo.prototype.play;
+    await guest.authorize();
+    flush();
+    phone.play = blocked;
+    host.command("play", 0);
+    flush();
+    await Promise.resolve();
+    flush();
+    assert.equal(changes.at(-1), "retry");
+    assert.ok(pc.paused);
+    phone.play = TestVideo.prototype.play;
+    await guest.authorize();
+    flush();
+    assert.ok(!pc.paused && !phone.paused);
   } finally {
     host.close();
     guest.close();

@@ -2,7 +2,11 @@
 import { useEffect, useRef, useState } from "react";
 import { createPeer } from "@/lib/together-peer";
 import { invitationUrl } from "@/lib/together-link";
-import { startSync, type SharedItem } from "@/lib/together-sync";
+import {
+  startSync,
+  type PlaybackAccess,
+  type SharedItem,
+} from "@/lib/together-sync";
 
 export type Together = ReturnType<typeof useTogether>;
 type Pair = ReturnType<typeof createPeer>;
@@ -24,6 +28,7 @@ export function useTogether(invitation?: string) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
+  const [access, setAccess] = useState<PlaybackAccess>("ready");
   const [status, setStatus] = useState("");
   const [item, setItem] = useState<SharedItem>();
   const [sync, setSync] = useState<Sync>();
@@ -51,6 +56,7 @@ export function useTogether(invitation?: string) {
     setPhase(message || guest ? "ended" : "idle");
     setError(message);
     setCode("");
+    setAccess("ready");
     setStatus("");
     setSync(undefined);
     setItem(undefined);
@@ -74,6 +80,7 @@ export function useTogether(invitation?: string) {
             setItem,
             setStatus,
             guest && window.matchMedia("(pointer: coarse)").matches,
+            setAccess,
           );
           setSync(current.sync);
           setCode("");
@@ -119,5 +126,17 @@ export function useTogether(invitation?: string) {
       setError("Código inválido. Cole a resposta completa deste convite.");
     }
   }
-  return { guest, phase, code, error, status, item, sync, begin, accept, end };
+  return {
+    guest,
+    phase,
+    code,
+    error,
+    status,
+    access,
+    item,
+    sync,
+    begin,
+    accept,
+    end,
+  };
 }

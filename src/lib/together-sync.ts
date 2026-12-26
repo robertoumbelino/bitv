@@ -6,9 +6,11 @@ export type SharedItem = NonNullable<ReturnType<typeof readShare>> & {
   hasNext: boolean;
 };
 
+export type PlaybackAccess =
+  "ready" | "required" | "starting" | "retry" | "waiting";
 type Command = "play" | "pause" | "seek";
 const playbackStates = {
-  tap: "aguardando toque em reproduzir",
+  tap: "aguardando liberação no celular",
   loading: "aguardando dados do vídeo",
   seeking: "buscando a posição",
   waiting: "aguardando reprodução",
@@ -38,7 +40,7 @@ type Message =
       supportsGuestClock?: boolean;
     }
   | { type: "command"; action: Command; position: number }
-  | { type: "buffer"; waiting: boolean }
+  | { type: "buffer"; waiting: boolean; approval?: boolean }
   | { type: "next" }
   | { type: "ping" | "pong"; time: number; sample?: Sample };
 
@@ -54,6 +56,7 @@ export function startSync(
   onMedia: (item: SharedItem) => void,
   onStatus: (text: string) => void,
   mobileGuest = false,
+  onAccess: (access: PlaybackAccess) => void = () => {},
 ) {
   let video: HTMLVideoElement | undefined;
   let sequence = 0;
@@ -75,6 +78,45 @@ export function startSync(
   let lastCorrection = -Infinity;
   let needsTap = false;
   let starting: Promise<void> | undefined;
+  let access: PlaybackAccess = "ready";
+  let authorized = false;
+
+  function reportBuffer() {
+    const approval = access !== "ready";
+    send({ type: "buffer", waiting: waiting || approval, approval });
+  }
+  function setAccess(value: PlaybackAccess) {
+    if (access === value) return;
+    access = value;
+    onAccess(value);
+  }
+
+  // The invitation predates the video. Use the actual element, synchronously
+  // inside the guest's tap, and keep it paused until a shared play is requested.
+  async function authorize() {
+    const v = video;
+    if (!v || (access !== "required" && access !== "retry")) return;
+    setAccess("starting");
+    const request = v.play();
+    starting = request;
+    try {
+      await request;
+    } catch {
+      if (video === v && starting === request) {
+        starting = undefined;
+        setAccess("retry");
+        reportBuffer();
+      }
+      return;
+    }
+    if (video !== v || starting !== request) return;
+    starting = undefined;
+    authorized = true;
+    setAccess("ready");
+    if (!playing) waiting = false;
+    apply();
+    reportBuffer();
+  }
 
   function guestClock() {
     return mobileGuest && lastState?.supportsGuestClock === true;
@@ -98,13 +140,16 @@ export function startSync(
   function apply() {
     const v = video;
     if (!v) return;
-    const waitForPeer = peerWaiting && !waiting;
+    if (guest && access !== "ready") return;
+    const waitForPeer = access === "waiting" || (peerWaiting && !waiting);
     onStatus(
-      needsTap
-        ? "Toque em reproduzir para continuar juntos."
-        : playing && waitForPeer
-          ? "Esperando a outra pessoa carregar…"
-          : "",
+      access === "waiting"
+        ? "Aguardando o convidado liberar a reprodução…"
+        : needsTap
+          ? "Toque em reproduzir para continuar juntos."
+          : playing && waitForPeer
+            ? "Esperando a outra pessoa carregar…"
+            : "",
     );
     if (!playing || waitForPeer) {
       if (v.playbackRate !== 1) v.playbackRate = 1;
@@ -123,6 +168,15 @@ export function startSync(
             (error instanceof Error && error.name === "AbortError")
           )
             return;
+          if (
+            mobileGuest &&
+            error instanceof DOMException &&
+            error.name === "NotAllowedError"
+          ) {
+            setAccess("retry");
+            reportBuffer();
+            return;
+          }
           needsTap = true;
           command("pause", v.currentTime);
         })
@@ -139,6 +193,7 @@ export function startSync(
   }
   function command(action: Command, position: number) {
     if (!video || !validPosition(position)) return;
+    if (access !== "ready" && action !== "pause") return;
     if (action === "seek") {
       driftSamples = 0;
       if (!guest) seekId++;
@@ -241,7 +296,8 @@ export function startSync(
     if (v.error?.code === 2) return "network";
     if (v.error?.code === 3) return "decode";
     if (v.error) return "error";
-    if (needsTap) return "tap";
+    if (access === "starting") return "loading";
+    if (access !== "ready" || needsTap) return "tap";
     if (v.seeking) return "seeking";
     if (v.paused && !playing) return "paused";
     if (v.readyState < 3) return "loading";
@@ -340,6 +396,7 @@ export function startSync(
       }
       if (m.type === "buffer" && typeof m.waiting === "boolean") {
         pendingMedia = undefined;
+        setAccess(m.approval === true ? "waiting" : "ready");
         peerWaiting = m.waiting;
         apply();
         publish();
@@ -372,6 +429,7 @@ export function startSync(
   return {
     guest,
     mobileGuest,
+    authorize,
     playbackInfo() {
       const info = guest && video ? sample(video) : remoteSample;
       if (!info) return "";
@@ -383,6 +441,7 @@ export function startSync(
     next: () => send({ type: "next" }),
     attach(v: HTMLVideoElement, hash: string, onNext?: () => void) {
       video = v;
+      setAccess(mobileGuest && !authorized ? "required" : "ready");
       next = onNext;
       remoteSample = undefined;
       driftSamples = 0;
@@ -403,7 +462,7 @@ export function startSync(
           (!value || (v.paused && v.readyState >= 1))
         )
           apply();
-        if (guest) send({ type: "buffer", waiting });
+        if (guest) reportBuffer();
         else publish();
       }
       const resetPosition = () => {
@@ -451,7 +510,13 @@ export function startSync(
       if (guest) {
         v.addEventListener("timeupdate", progressed);
         checkProgress = () => {
-          if (!playing || (peerWaiting && !waiting) || v.ended || needsTap) {
+          if (
+            access !== "ready" ||
+            !playing ||
+            (peerWaiting && !waiting) ||
+            v.ended ||
+            needsTap
+          ) {
             resuming = false;
             stalledTicks = 0;
           } else if (
@@ -507,7 +572,7 @@ export function startSync(
         publish();
       } else {
         waiting = v.readyState < 1;
-        send({ type: "buffer", waiting });
+        reportBuffer();
         if (lastState) follow(lastState);
       }
       const detach = () => {
