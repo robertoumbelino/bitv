@@ -1,4 +1,5 @@
 import { readShare } from "./share";
+import { bufferedEndAt } from "./playback-buffer";
 
 export type SharedItem = NonNullable<ReturnType<typeof readShare>> & {
   sequence: number;
@@ -146,7 +147,12 @@ export function startSync(
       lastCorrection = performance.now();
     } else if (pausedNow && !video.seeking && !waiting && distance > 0.15) {
       seek(state.position);
-    } else if (running && !video.paused) {
+    } else if (
+      running &&
+      !video.paused &&
+      bufferedEndAt(video.buffered, Math.min(video.currentTime, target)) >=
+        Math.max(video.currentTime, target) + 1
+    ) {
       driftSamples = distance > 1 ? driftSamples + 1 : 0;
       if (driftSamples >= 2 && performance.now() - lastCorrection >= 5000) {
         seek(target);
@@ -241,6 +247,7 @@ export function startSync(
       peerWaiting = false;
       let lastPosition = v.currentTime;
       let stalledTicks = 0;
+      let resuming = false;
       function buffer(value: boolean) {
         if (waiting === value) return;
         waiting = value;
@@ -249,11 +256,14 @@ export function startSync(
       }
       const stall = () => buffer(true);
       const ready = () => {
+        // A frozen media element can emit "playing" without advancing.
+        if (resuming) return;
         stalledTicks = 0;
         lastPosition = v.currentTime;
         buffer(false);
       };
       const loaded = () => {
+        resuming = false;
         if (guest) {
           // Some mobile players only preload metadata until the first tap.
           appliedSeek = undefined;
@@ -262,17 +272,40 @@ export function startSync(
           else ready();
         } else publish();
       };
+      const progressed = () => {
+        if (resuming && !v.seeking && v.currentTime > lastPosition + 0.05) {
+          resuming = false;
+          ready();
+        }
+      };
       if (guest) {
+        v.addEventListener("timeupdate", progressed);
         checkProgress = () => {
           if (!playing || peerWaiting || v.ended || needsTap) {
+            resuming = false;
             stalledTicks = 0;
           } else if (
             !v.seeking &&
             Math.abs(v.currentTime - lastPosition) > 0.05
           ) {
+            resuming = false;
             ready();
           } else if (++stalledTicks >= 2) {
             stall();
+            // Try waking a stalled decoder once, without reloading the stream.
+            if (
+              !resuming &&
+              !v.paused &&
+              !v.seeking &&
+              !v.error &&
+              v.readyState >= 3 &&
+              !v.ownerDocument?.hidden
+            ) {
+              resuming = true;
+              starting = undefined;
+              v.pause();
+              apply();
+            }
           }
           lastPosition = v.currentTime;
         };
@@ -309,6 +342,7 @@ export function startSync(
         pendingMedia = undefined;
         starting = undefined;
         v.removeEventListener("waiting", stall);
+        v.removeEventListener("timeupdate", progressed);
         v.removeEventListener("emptied", stall);
         v.removeEventListener("error", stall);
         v.removeEventListener("canplay", ready);

@@ -378,7 +378,9 @@ export function Player({
     if (!v || !url || live) return;
     const recovery = startPlaybackRecovery({
       snapshot: () => ({
-        loadingSharedVideo: !!sync && (v.readyState < 3 || v.seeking),
+        // Give a guest's in-place pause/play retry time to restore progress.
+        loadingSharedVideo:
+          !!sync && (sync.guest || v.readyState < 3 || v.seeking),
         position: startApplied.current ? v.currentTime : initial.current,
         ready: startApplied.current,
         download: v.error
@@ -637,7 +639,9 @@ export function Player({
           if (vodPlayback.current?.resume()) return;
           setPlaying(true);
         }}
-        onPause={() => {
+        onPause={(event) => {
+          // pause() followed by play() queues a stale pause event.
+          if (sync && !event.currentTarget.paused) return;
           if (reloading.current && wantsPlayback.current && !sync) return;
           if (sync) {
             reloading.current = false;
@@ -682,9 +686,15 @@ export function Player({
           if (v !== video.current) return;
           v.volume = volume;
           setDuration(Number.isFinite(v.duration) ? v.duration : 0);
-          if (!startApplied.current && !live && Number.isFinite(v.duration)) {
-            if (!sync?.guest)
-              v.currentTime = Math.min(initial.current, v.duration);
+          // Guest positioning belongs to the sync controller. Playback can
+          // already advance before the browser knows the final duration.
+          if (sync?.guest) startApplied.current = true;
+          else if (
+            !startApplied.current &&
+            !live &&
+            Number.isFinite(v.duration)
+          ) {
+            v.currentTime = Math.min(initial.current, v.duration);
             startApplied.current = true;
           }
         }}

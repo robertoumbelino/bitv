@@ -11,6 +11,7 @@ import { startSync, type SharedItem } from "../src/lib/together-sync";
 import { shareUrl } from "../src/lib/share";
 
 class TestVideo extends EventTarget {
+  buffered = { length: 1, start: () => 0, end: () => this.duration };
   currentTime = 0;
   paused = true;
   duration = 90;
@@ -522,5 +523,99 @@ test("when autoplay is blocked a single tap restarts both players", async () => 
   } finally {
     guest.close();
     host.close();
+  }
+});
+
+test("a buffered guest frozen on the first frame resumes without a seek or a source reload", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { a, b, flush } = link();
+  const pc = new TestVideo(),
+    phone = new TestVideo();
+  const host = startSync(
+    a,
+    false,
+    () => {},
+    () => {},
+  );
+  const guest = startSync(
+    b,
+    true,
+    () => {},
+    () => {},
+  );
+  let plays = 0;
+  phone.play = async () => {
+    plays++;
+    phone.paused = false;
+    phone.dispatchEvent(new Event("playing"));
+  };
+  try {
+    host.attach(pc.element(), mediaHash);
+    flush();
+    guest.attach(phone.element(), "");
+    flush();
+    guest.command("play", 0);
+    flush();
+    await Promise.resolve();
+    for (let i = 1; i <= 4; i++) {
+      if (!pc.paused) pc.currentTime += 1;
+      t.mock.timers.tick(1000);
+      flush();
+      assert.equal(phone.currentTime, 0);
+    }
+    assert.equal(
+      plays,
+      2,
+      "try one pause/play when the video reports playing but no frame advances",
+    );
+    assert.equal(pc.paused, true, "playing events alone do not prove recovery");
+    phone.currentTime = 0.6;
+    t.mock.timers.tick(1000);
+    flush();
+    assert.equal(pc.paused, false);
+  } finally {
+    host.close();
+    guest.close();
+  }
+});
+
+test("no speed changes or automatic jumps outside the buffered range during startup", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { a, b, flush } = link();
+  const pc = new TestVideo(),
+    phone = new TestVideo();
+  Object.assign(phone, {
+    buffered: { length: 1, start: () => 0, end: () => 0.9 },
+  });
+  const host = startSync(
+    a,
+    false,
+    () => {},
+    () => {},
+  );
+  const guest = startSync(
+    b,
+    true,
+    () => {},
+    () => {},
+  );
+  try {
+    host.attach(pc.element(), mediaHash);
+    flush();
+    guest.attach(phone.element(), "");
+    flush();
+    guest.command("play", 0);
+    flush();
+    pc.currentTime = 1.4;
+    t.mock.timers.tick(1000);
+    flush();
+    assert.equal(phone.playbackRate, 1);
+    assert.equal(phone.currentTime, 0);
+    host.command("seek", 42);
+    flush();
+    assert.equal(phone.currentTime, 42);
+  } finally {
+    host.close();
+    guest.close();
   }
 });
