@@ -328,3 +328,199 @@ test("truncated invitations fall back to manual paste instead of attempting a co
     parseCode(encodeCode(invitationId, exampleSdp + "m=audio 9 RTP/AVP 0\r\n")),
   );
 });
+
+test("a metadata-only guest can start at the host position before canplay", () => {
+  const { a, b, flush } = link();
+  const hostVideo = new TestVideo(),
+    guestVideo = new TestVideo();
+  guestVideo.readyState = 0;
+  hostVideo.currentTime = 47;
+  const host = startSync(
+    a,
+    false,
+    () => {},
+    () => {},
+  );
+  const guest = startSync(
+    b,
+    true,
+    () => {},
+    () => {},
+  );
+  try {
+    host.attach(hostVideo.element(), mediaHash);
+    flush();
+    guest.attach(guestVideo.element(), "");
+    flush();
+    guestVideo.readyState = 1;
+    guestVideo.dispatchEvent(new Event("loadedmetadata"));
+    flush();
+    assert.equal(guestVideo.currentTime, 47);
+    guest.command("play", 47);
+    flush();
+    assert.equal(hostVideo.paused, false);
+    assert.equal(guestVideo.paused, false);
+  } finally {
+    guest.close();
+    host.close();
+  }
+});
+
+test("a guest leaving buffering does not jump back to stale positions", () => {
+  const { a, b, flush } = link();
+  const hostVideo = new TestVideo(),
+    guestVideo = new TestVideo();
+  hostVideo.currentTime = 25;
+  const host = startSync(
+    a,
+    false,
+    () => {},
+    () => {},
+  );
+  const guest = startSync(
+    b,
+    true,
+    () => {},
+    () => {},
+  );
+  try {
+    host.attach(hostVideo.element(), mediaHash);
+    flush();
+    guest.attach(guestVideo.element(), "");
+    flush();
+    host.command("play", 25);
+    flush();
+    guestVideo.dispatchEvent(new Event("waiting"));
+    guestVideo.currentTime = 26;
+    guestVideo.dispatchEvent(new Event("canplay"));
+    assert.equal(guestVideo.currentTime, 26);
+    flush();
+    host.command("seek", 60);
+    flush();
+    assert.equal(guestVideo.currentTime, 60);
+  } finally {
+    guest.close();
+    host.close();
+  }
+});
+
+test("retry media delivery when the phone attaches its listener late", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { a, b, flush } = link();
+  const items: SharedItem[] = [];
+  const host = startSync(
+    a,
+    false,
+    () => {},
+    () => {},
+  );
+  host.attach(new TestVideo().element(), mediaHash);
+  flush();
+  const guest = startSync(
+    b,
+    true,
+    (item) => items.push(item),
+    () => {},
+  );
+  try {
+    t.mock.timers.tick(3000);
+    flush();
+    assert.equal(items.length, 1);
+    guest.attach(new TestVideo().element(), "");
+    flush();
+    t.mock.timers.tick(3000);
+    flush();
+    assert.equal(items.length, 1);
+  } finally {
+    guest.close();
+    host.close();
+  }
+});
+
+test("a frozen guest with no waiting event stops the host until frames advance", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { a, b, flush } = link();
+  const hostVideo = new TestVideo(),
+    guestVideo = new TestVideo();
+  const host = startSync(
+    a,
+    false,
+    () => {},
+    () => {},
+  );
+  const guest = startSync(
+    b,
+    true,
+    () => {},
+    () => {},
+  );
+  try {
+    host.attach(hostVideo.element(), mediaHash);
+    flush();
+    guest.attach(guestVideo.element(), "");
+    flush();
+    host.command("play", 0);
+    flush();
+    guestVideo.readyState = 2;
+    for (let i = 1; i <= 2; i++) {
+      hostVideo.currentTime = i;
+      t.mock.timers.tick(1000);
+      flush();
+      assert.equal(guestVideo.currentTime, 0);
+    }
+    assert.equal(hostVideo.paused, true);
+    guestVideo.readyState = 4;
+    guestVideo.currentTime = 0.45;
+    t.mock.timers.tick(1000);
+    flush();
+    assert.equal(hostVideo.paused, false);
+  } finally {
+    guest.close();
+    host.close();
+  }
+});
+
+test("when autoplay is blocked a single tap restarts both players", async () => {
+  const { a, b, flush } = link();
+  const hostVideo = new TestVideo(),
+    guestVideo = new TestVideo();
+  let status = "";
+  const host = startSync(
+    a,
+    false,
+    () => {},
+    () => {},
+  );
+  const guest = startSync(
+    b,
+    true,
+    () => {},
+    (text) => {
+      status = text;
+    },
+  );
+  try {
+    host.attach(hostVideo.element(), mediaHash);
+    flush();
+    guest.attach(guestVideo.element(), "");
+    flush();
+    guestVideo.play = async () => {
+      throw new DOMException("Tap required", "NotAllowedError");
+    };
+    host.command("play", 0);
+    flush();
+    await Promise.resolve();
+    flush();
+    assert.equal(hostVideo.paused, true);
+    assert.match(status, /Toque/);
+    guestVideo.play = TestVideo.prototype.play;
+    guest.command("play", 0);
+    flush();
+    assert.equal(status, "");
+    assert.equal(hostVideo.paused, false);
+    assert.equal(guestVideo.paused, false);
+  } finally {
+    guest.close();
+    host.close();
+  }
+});

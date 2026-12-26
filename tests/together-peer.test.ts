@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { gather } from "../src/lib/together-peer";
+import { createPeer, gather } from "../src/lib/together-peer";
 
 function gatheringPeer() {
   return {
@@ -56,4 +56,54 @@ test("cancelling an invitation removes gathering handlers without waiting for a 
   await pending;
   assert.equal(peer.onicecandidate, null);
   assert.equal(peer.onicegatheringstatechange, null);
+});
+
+test("a suspended guest can return after an early ICE failure, with a bounded wait", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const original = globalThis.RTCPeerConnection;
+  const channel = { readyState: "connecting", close() {} };
+  const peer = {
+    connectionState: "failed",
+    createDataChannel: () => channel,
+    close() {},
+  };
+  globalThis.RTCPeerConnection = class {
+    constructor() {
+      return peer;
+    }
+  } as unknown as typeof RTCPeerConnection;
+  try {
+    let opened = 0,
+      failed = 0;
+    const start = () =>
+      createPeer(
+        undefined,
+        () => {
+          opened++;
+        },
+        () => {
+          failed++;
+        },
+      );
+    const connection = start();
+    const transport = peer as unknown as RTCPeerConnection;
+    const data = channel as unknown as RTCDataChannel;
+    transport.onconnectionstatechange!(new Event("connectionstatechange"));
+    t.mock.timers.tick(55000);
+    assert.equal(failed, 0);
+    channel.readyState = "open";
+    data.onopen!(new Event("open"));
+    t.mock.timers.tick(90000);
+    assert.equal(opened, 1);
+    assert.equal(failed, 0);
+    connection.close();
+    channel.readyState = "connecting";
+    start();
+    transport.onconnectionstatechange!(new Event("connectionstatechange"));
+    t.mock.timers.tick(90000);
+    assert.equal(failed, 1);
+  } finally {
+    if (original) globalThis.RTCPeerConnection = original;
+    else Reflect.deleteProperty(globalThis, "RTCPeerConnection");
+  }
 });

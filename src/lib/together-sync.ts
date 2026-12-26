@@ -8,7 +8,13 @@ export type SharedItem = NonNullable<ReturnType<typeof readShare>> & {
 type Command = "play" | "pause" | "seek";
 type Message =
   | { type: "media"; hash: string; hasNext: boolean }
-  | { type: "state"; position: number; playing: boolean; waiting: boolean }
+  | {
+      type: "state";
+      position: number;
+      playing: boolean;
+      waiting: boolean;
+      seekId?: number;
+    }
   | { type: "command"; action: Command; position: number }
   | { type: "buffer"; waiting: boolean }
   | { type: "next" }
@@ -35,6 +41,14 @@ export function startSync(
   let latency = 0;
   let lastState: Extract<Message, { type: "state" }> | undefined;
   let unbind: (() => void) | undefined;
+  let pendingMedia: Extract<Message, { type: "media" }> | undefined;
+  let checkProgress: (() => void) | undefined;
+  let seekId = 0;
+  let appliedSeek: number | undefined;
+  let driftSamples = 0;
+  let lastCorrection = -Infinity;
+  let needsTap = false;
+  let starting: Promise<void> | undefined;
 
   function send(message: Message) {
     if (channel.readyState === "open")
@@ -42,28 +56,46 @@ export function startSync(
   }
   function publish() {
     if (guest || !video || (video.readyState < 1 && !waiting)) return;
-    send({ type: "state", position: video.currentTime, playing, waiting });
+    send({
+      type: "state",
+      position: video.currentTime,
+      playing,
+      waiting,
+      seekId,
+    });
   }
   function apply() {
     const v = video;
     if (!v) return;
     onStatus(
-      playing && peerWaiting ? "Esperando a outra pessoa carregar…" : "",
+      needsTap
+        ? "Toque em reproduzir para continuar juntos."
+        : playing && peerWaiting
+          ? "Esperando a outra pessoa carregar…"
+          : "",
     );
     if (!playing || peerWaiting) {
+      starting = undefined;
       if (!v.paused) v.pause();
-    } else if (v.paused && !v.ended && !v.error) {
-      void v.play().catch((error: unknown) => {
-        if (
-          video !== v ||
-          !playing ||
-          peerWaiting ||
-          (error instanceof Error && error.name === "AbortError")
-        )
-          return;
-        command("pause", v.currentTime);
-        onStatus("Toque em reproduzir para continuar juntos.");
-      });
+    } else if (v.paused && !v.ended && !v.error && !starting && !needsTap) {
+      const request = v.play();
+      starting = request;
+      void request
+        .catch((error: unknown) => {
+          if (
+            starting !== request ||
+            video !== v ||
+            !playing ||
+            peerWaiting ||
+            (error instanceof Error && error.name === "AbortError")
+          )
+            return;
+          needsTap = true;
+          command("pause", v.currentTime);
+        })
+        .finally(() => {
+          if (starting === request) starting = undefined;
+        });
     }
   }
   function seek(value: number) {
@@ -72,9 +104,12 @@ export function startSync(
   }
   function command(action: Command, position: number) {
     if (!video || !validPosition(position)) return;
-    if (action === "seek") seek(position);
-    else {
+    if (action === "seek") {
+      if (!guest) seekId++;
+      seek(position);
+    } else {
       playing = action === "play";
+      if (playing) needsTap = false;
       if (playing && video.ended) seek(0);
     }
     apply();
@@ -85,17 +120,43 @@ export function startSync(
   function follow(state: Extract<Message, { type: "state" }>) {
     lastState = state;
     if (!video || video.readyState < 1) return;
+    const pausedNow = playing && !state.playing;
+    if (needsTap && state.playing && !playing) {
+      send({ type: "command", action: "pause", position: video.currentTime });
+    }
     playing = state.playing;
     peerWaiting = state.waiting;
-    const running = playing && !peerWaiting && !waiting;
+    const running =
+      playing &&
+      !peerWaiting &&
+      !waiting &&
+      video.readyState >= 3 &&
+      !video.seeking;
     const target = state.position + (running ? latency : 0);
     const drift = target - video.currentTime;
-    if (!video.seeking && !waiting && Math.abs(drift) > (running ? 0.45 : 0.06))
-      seek(target);
-    video.playbackRate =
-      running && Math.abs(drift) > 0.06 && Math.abs(drift) <= 0.45
-        ? 1 + Math.sign(drift) * 0.05
-        : 1;
+    const distance = Math.abs(drift);
+    const revision = state.seekId ?? 0;
+    let rate = 1;
+    // Jump once on initial metadata or an explicit seek. A periodic update
+    // must not discard the phone's buffer while it is still fetching a frame.
+    if (appliedSeek !== revision && Number.isFinite(video.duration)) {
+      appliedSeek = revision;
+      driftSamples = 0;
+      if (distance > 0.06) seek(state.position);
+      lastCorrection = performance.now();
+    } else if (pausedNow && !video.seeking && !waiting && distance > 0.15) {
+      seek(state.position);
+    } else if (running && !video.paused) {
+      driftSamples = distance > 1 ? driftSamples + 1 : 0;
+      if (driftSamples >= 2 && performance.now() - lastCorrection >= 5000) {
+        seek(target);
+        lastCorrection = performance.now();
+        driftSamples = 0;
+      } else if (distance > 0.1) {
+        rate = 1 + Math.sign(drift) * 0.05;
+      }
+    } else driftSamples = 0;
+    if (video.playbackRate !== rate) video.playbackRate = rate;
     apply();
   }
 
@@ -119,6 +180,8 @@ export function startSync(
       unbind?.();
       sequence = m.sequence;
       lastState = undefined;
+      appliedSeek = undefined;
+      needsTap = false;
       onMedia({ ...item, sequence, hasNext: m.hasNext === true });
       return;
     }
@@ -128,7 +191,8 @@ export function startSync(
         m.type === "state" &&
         validPosition(m.position) &&
         typeof m.playing === "boolean" &&
-        typeof m.waiting === "boolean"
+        typeof m.waiting === "boolean" &&
+        (m.seekId === undefined || Number.isSafeInteger(m.seekId))
       )
         follow(m);
       if (m.type === "pong" && Number.isFinite(m.time))
@@ -140,6 +204,7 @@ export function startSync(
       if (m.type === "ping" && Number.isFinite(m.time))
         send({ type: "pong", time: m.time });
       if (m.type === "buffer" && typeof m.waiting === "boolean") {
+        pendingMedia = undefined;
         peerWaiting = m.waiting;
         apply();
         publish();
@@ -155,8 +220,14 @@ export function startSync(
   };
 
   const timer = setInterval(() => {
-    if (guest) send({ type: "ping", time: performance.now() });
-    else publish();
+    if (guest) {
+      checkProgress?.();
+      send({ type: "ping", time: performance.now() });
+    } else {
+      // A backgrounded tab may install its message handler after channel.open.
+      if (pendingMedia && !channel.bufferedAmount) send(pendingMedia);
+      publish();
+    }
   }, 1000);
 
   return {
@@ -168,6 +239,8 @@ export function startSync(
       next = onNext;
       waiting = false;
       peerWaiting = false;
+      let lastPosition = v.currentTime;
+      let stalledTicks = 0;
       function buffer(value: boolean) {
         if (waiting === value) return;
         waiting = value;
@@ -176,14 +249,34 @@ export function startSync(
       }
       const stall = () => buffer(true);
       const ready = () => {
-        const wasWaiting = waiting;
+        stalledTicks = 0;
+        lastPosition = v.currentTime;
         buffer(false);
-        if (guest && wasWaiting && lastState) follow(lastState);
       };
       const loaded = () => {
-        if (guest && lastState) follow(lastState);
-        else publish();
+        if (guest) {
+          // Some mobile players only preload metadata until the first tap.
+          appliedSeek = undefined;
+          if (lastState) follow(lastState);
+          if (playing && v.readyState < 3) stall();
+          else ready();
+        } else publish();
       };
+      if (guest) {
+        checkProgress = () => {
+          if (!playing || peerWaiting || v.ended || needsTap) {
+            stalledTicks = 0;
+          } else if (
+            !v.seeking &&
+            Math.abs(v.currentTime - lastPosition) > 0.05
+          ) {
+            ready();
+          } else if (++stalledTicks >= 2) {
+            stall();
+          }
+          lastPosition = v.currentTime;
+        };
+      }
       const ended = () => {
         if (!guest) {
           playing = false;
@@ -201,15 +294,20 @@ export function startSync(
         sequence++;
         playing = !v.paused || sequence > 1;
         peerWaiting = true;
-        send({ type: "media", hash, hasNext: !!onNext });
+        pendingMedia = { type: "media", hash, hasNext: !!onNext };
+        send(pendingMedia);
         apply();
         publish();
       } else {
-        send({ type: "buffer", waiting: v.readyState < 3 });
-        waiting = v.readyState < 3;
+        waiting = v.readyState < 1;
+        send({ type: "buffer", waiting });
         if (lastState) follow(lastState);
       }
       const detach = () => {
+        if (video !== v) return;
+        checkProgress = undefined;
+        pendingMedia = undefined;
+        starting = undefined;
         v.removeEventListener("waiting", stall);
         v.removeEventListener("emptied", stall);
         v.removeEventListener("error", stall);
@@ -218,7 +316,7 @@ export function startSync(
         v.removeEventListener("loadedmetadata", loaded);
         v.removeEventListener("ended", ended);
         v.playbackRate = 1;
-        if (video === v) video = undefined;
+        video = undefined;
       };
       unbind = detach;
       return detach;

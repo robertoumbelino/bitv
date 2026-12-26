@@ -12,6 +12,7 @@ const CHECK_INTERVAL = 1000;
 const PAUSED_DOWNLOAD_TIMEOUT = 60000;
 
 interface PlaybackSnapshot {
+  loadingSharedVideo?: boolean;
   position: number;
   ready: boolean;
   seeking: boolean;
@@ -168,10 +169,13 @@ export function startPlaybackRecovery({
       if (time - stableSince >= 10000) attempts = 0;
     } else {
       stableSince = time;
-      if (
-        time - lastProgress >=
-        (attempts ? RECOVERY_TIMEOUT : STALL_TIMEOUT)
-      ) {
+      // Both players can resume deep into a video after waiting for each other.
+      // Reopening the source too early cancels that range download.
+      const timeout =
+        attempts || (state.loadingSharedVideo && state.download !== "failed")
+          ? RECOVERY_TIMEOUT
+          : STALL_TIMEOUT;
+      if (time - lastProgress >= timeout) {
         lastProgress = time;
         if (attempts >= MAX_ATTEMPTS) {
           stopped = true;

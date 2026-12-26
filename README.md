@@ -62,6 +62,8 @@ Em um filme ou episódio, clique em **Assistir juntos** e depois em **Copiar con
 
 Os dois podem pausar, retomar, mudar a posição e passar ao próximo episódio. Se um vídeo parar para carregar, o outro espera. O Bitv usa a posição do anfitrião como referência para corrigir diferenças. Volume e tela cheia são individuais. Clique em **Assistindo juntos → Encerrar sessão** para sair. Recarregar a página também encerra a conexão.
 
+Se o convidado estiver em outro aplicativo, o anfitrião mantém a tentativa de conexão por até 90 segundos depois de clicar em **Conectar**. Volte à aba original sem recarregá-la. Se o sistema encerrar a aba ou o canal, será preciso criar outro convite. No celular, toque em **Reproduzir** se o navegador exigir um toque para iniciar o vídeo.
+
 O convite divide o código em blocos de até 96 caracteres para que o celular reconheça o link inteiro. Se o celular cortar o link, abra [bitv.surge.sh/j](http://bitv.surge.sh/j) e cole o convite inteiro. O trecho depois de `/j#` contém dados temporários de conexão WebRTC, que podem incluir seu IP. Esse trecho fica fora da requisição ao site. O convite não contém a senha da lista nem o endereço do vídeo.
 
 A descoberta de endereços usa os serviços STUN públicos do Google e da Cloudflare. Eles recebem dados de rede, como IP e porta, sem o vídeo, a lista ou os comandos de reprodução. O Bitv aguarda até 12 segundos por endereços antes de gerar cada código. Depois de enviar a resposta, volte ao Bitv e mantenha as duas telas ativas.

@@ -35,6 +35,7 @@ export function gather(peer: RTCPeerConnection, signal: AbortSignal) {
 }
 
 type Failure = "no-mapping" | "unreachable" | "channel";
+const connectTimeout = 90000;
 
 export function createPeer(
   invitation: string | undefined,
@@ -79,8 +80,12 @@ export function createPeer(
       reachedPeer ? "channel" : mapped ? "unreachable" : "no-mapping",
     );
   }
-  channel.onopen = () => {
+  function stopTimeout() {
     clearTimeout(timer);
+    timer = undefined;
+  }
+  channel.onopen = () => {
+    stopTimeout();
     connected(channel);
   };
   channel.onclose = channel.onerror = fail;
@@ -89,13 +94,12 @@ export function createPeer(
       reachedPeer = true;
   };
   peer.onconnectionstatechange = () => {
-    if (peer.connectionState === "failed") fail();
-    if (peer.connectionState === "disconnected") {
-      clearTimeout(timer);
-      timer = setTimeout(fail, 10000);
-    }
+    // A suspended phone can still answer ICE checks after the first "failed"
+    // event. Keep the original connection and its negotiated channel alive.
+    if (["failed", "disconnected"].includes(peer.connectionState))
+      timer ??= setTimeout(fail, connectTimeout);
     if (peer.connectionState === "connected" && channel.readyState === "open")
-      clearTimeout(timer);
+      stopTimeout();
   };
   return {
     close,
@@ -119,8 +123,10 @@ export function createPeer(
         throw new Error("Código de outro convite.");
       await peer.setRemoteDescription({ type: "answer", sdp: answer.sdp });
       mapped ||= hasMappedAddress(answer.sdp);
-      if (!controller.signal.aborted && channel.readyState !== "open")
-        timer = setTimeout(fail, 45000);
+      if (!controller.signal.aborted && channel.readyState !== "open") {
+        stopTimeout();
+        timer = setTimeout(fail, connectTimeout);
+      }
     },
   };
 }

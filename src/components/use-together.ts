@@ -36,8 +36,8 @@ export function useTogether(invitation?: string) {
     current?.peer.close();
   }
   useEffect(() => {
-    const leave = () => {
-      if (active.current) end("A sessão foi encerrada.");
+    const leave = (event: PageTransitionEvent) => {
+      if (!event.persisted && active.current) end("A sessão foi encerrada.");
     };
     window.addEventListener("pagehide", leave);
     return () => {

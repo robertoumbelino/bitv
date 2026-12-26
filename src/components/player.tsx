@@ -178,6 +178,8 @@ export function Player({
     setLevels([]);
     setQuality(-1);
     const start = () => {
+      // Keep a real play gesture available even when the phone won't preload.
+      if (!cancelled && sync?.guest && !wantsPlayback.current) setBusy(false);
       if (!cancelled && wantsPlayback.current)
         void v.play().catch(() => {
           if (!cancelled && v.paused && !v.error) {
@@ -376,6 +378,7 @@ export function Player({
     if (!v || !url || live) return;
     const recovery = startPlaybackRecovery({
       snapshot: () => ({
+        loadingSharedVideo: !!sync && (v.readyState < 3 || v.seeking),
         position: startApplied.current ? v.currentTime : initial.current,
         ready: startApplied.current,
         download: v.error
@@ -430,7 +433,7 @@ export function Player({
       recovery.stop();
       vodPlayback.current = null;
     };
-  }, [url, live, attempt]);
+  }, [url, live, attempt, sync?.guest]);
   useEffect(() => {
     const handler = () =>
       setFullscreen(document.fullscreenElement === frame.current);
@@ -614,7 +617,7 @@ export function Player({
       <video
         ref={video}
         playsInline
-        preload={live || sync ? "auto" : "metadata"}
+        preload={live || (sync && !sync.guest) ? "auto" : "metadata"}
         aria-label={episode?.title || media.title}
         onClick={() => {
           if (revealOnlyTouch.current) {
@@ -720,7 +723,11 @@ export function Player({
             return;
           }
           if (video.current?.getAttribute("src")) {
-            if (!live && [2, 3].includes(video.current.error?.code ?? 0)) {
+            if (
+              !live &&
+              [2, 3].includes(video.current.error?.code ?? 0) &&
+              (wantsPlayback.current || !sync?.guest)
+            ) {
               reloading.current = wantsPlayback.current;
               setBusy(wantsPlayback.current);
               return;

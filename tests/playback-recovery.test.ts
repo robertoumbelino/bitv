@@ -20,6 +20,7 @@ function harness({
     failures = 0;
   let refills = 0;
   const state = {
+    loadingSharedVideo: false,
     position: 327.625,
     active: true,
     ready: true,
@@ -81,6 +82,21 @@ test("brief buffering recovers naturally; prolonged stalls trigger recovery with
   assert.equal(h.state.position, 328.625);
   h.advance(1000, true);
   assert.equal(h.counts().recoveries, 1);
+  h.controller.stop();
+});
+
+test("a slow initial shared seek can finish without restarting its download", () => {
+  const h = harness();
+  h.state.loadingSharedVideo = true;
+  h.state.seeking = true;
+  h.advance(7000);
+  assert.equal(h.counts().attempts, 0);
+  h.state.loadingSharedVideo = false;
+  h.state.seeking = false;
+  h.advance(1000, true);
+  assert.equal(h.counts().attempts, 0);
+  h.advance(STALL_TIMEOUT);
+  assert.equal(h.counts().attempts, 1);
   h.controller.stop();
 });
 
