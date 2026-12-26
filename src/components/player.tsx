@@ -112,7 +112,9 @@ export function Player({
     url = episode?.streamUrl || media.streamUrl;
   const sync = room?.sync;
   const access = room?.access ?? "ready";
-  const needsApproval = access !== "ready" && access !== "waiting";
+  const needsApproval =
+    access === "required" || access === "starting" || access === "retry";
+  const preparingGuest = access === "preparing" && sync?.guest;
   const nextRef = useRef(onNext);
   nextRef.current = onNext;
   const canAdvance = !!onNext;
@@ -624,7 +626,11 @@ export function Player({
       <video
         ref={video}
         playsInline
-        preload={live || (sync && !sync.guest) ? "auto" : "metadata"}
+        preload={
+          live || (sync && (!sync.guest || sync.mobileGuest))
+            ? "auto"
+            : "metadata"
+        }
         aria-label={episode?.title || media.title}
         onClick={() => {
           if (revealOnlyTouch.current) {
@@ -782,20 +788,24 @@ export function Player({
           </span>
         </div>
       )}
-      {busy && !error && (!needsApproval || access === "required") && (
-        <div className="player-center" role="status" aria-live="polite">
-          <LoaderCircle className="spin" size={34} />
-          <span>
-            {live
-              ? recovering
-                ? "Recuperando transmissão…"
-                : "Preparando transmissão…"
-              : recovering
-                ? "Recuperando reprodução…"
-                : "Carregando vídeo…"}
-          </span>
-        </div>
-      )}
+      {(busy || preparingGuest) &&
+        !error &&
+        (!needsApproval || access === "required") && (
+          <div className="player-center" role="status" aria-live="polite">
+            <LoaderCircle className="spin" size={34} />
+            <span>
+              {preparingGuest
+                ? "Preparando o vídeo…"
+                : live
+                  ? recovering
+                    ? "Recuperando transmissão…"
+                    : "Preparando transmissão…"
+                  : recovering
+                    ? "Recuperando reprodução…"
+                    : "Carregando vídeo…"}
+            </span>
+          </div>
+        )}
       {access === "ready" && !busy && !playing && !error && (
         <button
           className="big-play"

@@ -963,3 +963,90 @@ test("a denied mobile activation stays locked and a later browser restriction ca
     guest.close();
   }
 });
+
+test("phone prepares a short contiguous reserve once, without holding idle or fully buffered players", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const scenario of [
+    "growing",
+    "idle",
+    "enough",
+    "timeout",
+    "suspended",
+    "end",
+    "closed",
+  ]) {
+    const { a, b, flush } = link();
+    const pc = new TestVideo(),
+      phone = new TestVideo();
+    pc.currentTime = scenario === "end" ? 89 : 20;
+    let end = pc.currentTime + (scenario === "enough" ? 5 : 1);
+    Object.assign(phone, {
+      networkState: scenario === "idle" ? 1 : 2,
+      NETWORK_LOADING: 2,
+      buffered: {
+        length: 2,
+        start: (i: number) => (i ? 70 : 0),
+        end: (i: number) => (i ? 90 : end),
+      },
+    });
+    const hostAccess: string[] = [],
+      guestAccess: string[] = [];
+    const host = startSync(
+      a,
+      false,
+      () => {},
+      () => {},
+      false,
+      (v) => hostAccess.push(v),
+    );
+    const guest = startSync(
+      b,
+      true,
+      () => {},
+      () => {},
+      true,
+      (v) => guestAccess.push(v),
+    );
+    try {
+      host.attach(pc.element(), mediaHash);
+      flush();
+      guest.attach(phone.element(), "");
+      flush();
+      await guest.authorize();
+      flush();
+      assert.ok(pc.paused && phone.paused);
+      if (!["idle", "enough", "end"].includes(scenario)) {
+        assert.equal(guestAccess.at(-1), "preparing", scenario);
+        assert.equal(hostAccess.at(-1), "preparing", scenario);
+        host.command("play", pc.currentTime);
+        flush();
+        assert.ok(pc.paused && phone.paused);
+        if (scenario === "closed") {
+          guest.close();
+          t.mock.timers.tick(5000);
+          assert.equal(guestAccess.at(-1), "preparing");
+          continue;
+        }
+        if (scenario === "growing") {
+          end += 3;
+          phone.dispatchEvent(new Event("progress"));
+        } else if (scenario === "suspended") {
+          Object.assign(phone, { networkState: 1 });
+          phone.dispatchEvent(new Event("suspend"));
+        } else t.mock.timers.tick(3000);
+        flush();
+      }
+      assert.equal(hostAccess.at(-1), "ready", scenario);
+      assert.equal(guestAccess.at(-1), "ready", scenario);
+      host.command("play", pc.currentTime);
+      flush();
+      assert.ok(!pc.paused && !phone.paused);
+      guest.command("pause", phone.currentTime);
+      flush();
+      assert.equal(guestAccess.at(-1), "ready");
+    } finally {
+      guest.close();
+      host.close();
+    }
+  }
+});

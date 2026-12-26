@@ -7,7 +7,7 @@ export type SharedItem = NonNullable<ReturnType<typeof readShare>> & {
 };
 
 export type PlaybackAccess =
-  "ready" | "required" | "starting" | "retry" | "waiting";
+  "ready" | "required" | "starting" | "retry" | "waiting" | "preparing";
 type Command = "play" | "pause" | "seek";
 const playbackStates = {
   tap: "aguardando liberação no celular",
@@ -40,12 +40,28 @@ type Message =
       supportsGuestClock?: boolean;
     }
   | { type: "command"; action: Command; position: number }
-  | { type: "buffer"; waiting: boolean; approval?: boolean }
+  | {
+      type: "buffer";
+      waiting: boolean;
+      approval?: boolean;
+      preparing?: boolean;
+    }
   | { type: "next" }
   | { type: "ping" | "pong"; time: number; sample?: Sample };
 
 function validPosition(value: number) {
   return Number.isFinite(value) && value >= 0;
+}
+
+// Some browsers stop fetching as soon as the video pauses. Never wait
+// for a buffer that requires a play gesture to grow.
+function canPreloadMore(v: HTMLVideoElement) {
+  if (v.error || v.networkState !== v.NETWORK_LOADING) return false;
+  const target = Math.min(
+    v.currentTime + 4,
+    Number.isFinite(v.duration) ? v.duration : Infinity,
+  );
+  return bufferedEndAt(v.buffered, v.currentTime) < target - 0.05;
 }
 
 // The host orders commands from both sides. Only explicit controls emit
@@ -80,10 +96,16 @@ export function startSync(
   let starting: Promise<void> | undefined;
   let access: PlaybackAccess = "ready";
   let authorized = false;
+  let preparationTimer: ReturnType<typeof setTimeout> | undefined;
 
   function reportBuffer() {
     const approval = access !== "ready";
-    send({ type: "buffer", waiting: waiting || approval, approval });
+    send({
+      type: "buffer",
+      waiting: waiting || approval,
+      approval,
+      preparing: access === "preparing",
+    });
   }
   function setAccess(value: PlaybackAccess) {
     if (access === value) return;
@@ -111,9 +133,22 @@ export function startSync(
     }
     if (video !== v || starting !== request) return;
     starting = undefined;
+    const firstApproval = !authorized;
     authorized = true;
+    if (!playing) v.pause();
+    if (firstApproval && !playing && canPreloadMore(v)) {
+      setAccess("preparing");
+      reportBuffer();
+      preparationTimer = setTimeout(finishPreparation, 3000);
+      return;
+    }
+    finishPreparation();
+  }
+
+  function finishPreparation() {
+    clearTimeout(preparationTimer);
     setAccess("ready");
-    if (!playing) waiting = false;
+    if (!playing && !video?.error) waiting = false;
     apply();
     reportBuffer();
   }
@@ -141,15 +176,17 @@ export function startSync(
     const v = video;
     if (!v) return;
     if (guest && access !== "ready") return;
-    const waitForPeer = access === "waiting" || (peerWaiting && !waiting);
+    const waitForPeer = access !== "ready" || (peerWaiting && !waiting);
     onStatus(
-      access === "waiting"
-        ? "Aguardando o convidado liberar a reprodução…"
-        : needsTap
-          ? "Toque em reproduzir para continuar juntos."
-          : playing && waitForPeer
-            ? "Esperando a outra pessoa carregar…"
-            : "",
+      access === "preparing"
+        ? "Preparando o vídeo no celular…"
+        : access === "waiting"
+          ? "Aguardando o convidado liberar a reprodução…"
+          : needsTap
+            ? "Toque em reproduzir para continuar juntos."
+            : playing && waitForPeer
+              ? "Esperando a outra pessoa carregar…"
+              : "",
     );
     if (!playing || waitForPeer) {
       if (v.playbackRate !== 1) v.playbackRate = 1;
@@ -296,7 +333,7 @@ export function startSync(
     if (v.error?.code === 2) return "network";
     if (v.error?.code === 3) return "decode";
     if (v.error) return "error";
-    if (access === "starting") return "loading";
+    if (access === "starting" || access === "preparing") return "loading";
     if (access !== "ready" || needsTap) return "tap";
     if (v.seeking) return "seeking";
     if (v.paused && !playing) return "paused";
@@ -396,7 +433,13 @@ export function startSync(
       }
       if (m.type === "buffer" && typeof m.waiting === "boolean") {
         pendingMedia = undefined;
-        setAccess(m.approval === true ? "waiting" : "ready");
+        setAccess(
+          m.preparing === true
+            ? "preparing"
+            : m.approval === true
+              ? "waiting"
+              : "ready",
+        );
         peerWaiting = m.waiting;
         apply();
         publish();
@@ -465,6 +508,9 @@ export function startSync(
         if (guest) reportBuffer();
         else publish();
       }
+      const checkPreparation = () => {
+        if (access === "preparing" && !canPreloadMore(v)) finishPreparation();
+      };
       const resetPosition = () => {
         lastPosition = v.currentTime;
       };
@@ -557,7 +603,12 @@ export function startSync(
       v.addEventListener("waiting", stall);
       v.addEventListener("emptied", stall);
       v.addEventListener("error", stall);
-      if (mobileGuest) v.addEventListener("seeked", resetPosition);
+      if (mobileGuest) {
+        v.addEventListener("seeked", resetPosition);
+        v.addEventListener("progress", checkPreparation);
+        v.addEventListener("suspend", checkPreparation);
+        v.addEventListener("error", checkPreparation);
+      }
       v.addEventListener("canplay", canPlay);
       v.addEventListener("playing", canPlay);
       v.addEventListener("loadedmetadata", loaded);
@@ -584,7 +635,11 @@ export function startSync(
         v.removeEventListener("timeupdate", progressed);
         v.removeEventListener("emptied", stall);
         v.removeEventListener("error", stall);
+        clearTimeout(preparationTimer);
         v.removeEventListener("seeked", resetPosition);
+        v.removeEventListener("progress", checkPreparation);
+        v.removeEventListener("suspend", checkPreparation);
+        v.removeEventListener("error", checkPreparation);
         v.removeEventListener("canplay", canPlay);
         v.removeEventListener("playing", canPlay);
         v.removeEventListener("loadedmetadata", loaded);
