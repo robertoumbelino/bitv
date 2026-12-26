@@ -7,6 +7,26 @@ export type SharedItem = NonNullable<ReturnType<typeof readShare>> & {
 };
 
 type Command = "play" | "pause" | "seek";
+const playbackStates = {
+  tap: "aguardando toque em reproduzir",
+  loading: "aguardando dados do vídeo",
+  seeking: "buscando a posição",
+  waiting: "aguardando reprodução",
+  playing: "reproduzindo",
+  paused: "pausado",
+  network: "erro de rede",
+  decode: "erro ao decodificar o vídeo",
+  error: "erro no vídeo",
+};
+
+type Sample = {
+  status: keyof typeof playbackStates;
+  position: number;
+  reserve: number;
+  seekId?: number;
+  latency?: number;
+};
+
 type Message =
   | { type: "media"; hash: string; hasNext: boolean }
   | {
@@ -15,11 +35,12 @@ type Message =
       playing: boolean;
       waiting: boolean;
       seekId?: number;
+      supportsGuestClock?: boolean;
     }
   | { type: "command"; action: Command; position: number }
   | { type: "buffer"; waiting: boolean }
   | { type: "next" }
-  | { type: "ping" | "pong"; time: number };
+  | { type: "ping" | "pong"; time: number; sample?: Sample };
 
 function validPosition(value: number) {
   return Number.isFinite(value) && value >= 0;
@@ -32,6 +53,7 @@ export function startSync(
   guest: boolean,
   onMedia: (item: SharedItem) => void,
   onStatus: (text: string) => void,
+  mobileGuest = false,
 ) {
   let video: HTMLVideoElement | undefined;
   let sequence = 0;
@@ -40,6 +62,8 @@ export function startSync(
   let waiting = false;
   let peerWaiting = false;
   let latency = 0;
+  let remoteSample: Sample | undefined;
+  let sampledAt = 0;
   let lastState: Extract<Message, { type: "state" }> | undefined;
   let unbind: (() => void) | undefined;
   let pendingMedia: Extract<Message, { type: "media" }> | undefined;
@@ -50,6 +74,10 @@ export function startSync(
   let lastCorrection = -Infinity;
   let needsTap = false;
   let starting: Promise<void> | undefined;
+
+  function guestClock() {
+    return mobileGuest && lastState?.supportsGuestClock === true;
+  }
 
   function send(message: Message) {
     if (channel.readyState === "open")
@@ -63,19 +91,22 @@ export function startSync(
       playing,
       waiting,
       seekId,
+      supportsGuestClock: true,
     });
   }
   function apply() {
     const v = video;
     if (!v) return;
+    const waitForPeer = peerWaiting && !waiting;
     onStatus(
       needsTap
         ? "Toque em reproduzir para continuar juntos."
-        : playing && peerWaiting
+        : playing && waitForPeer
           ? "Esperando a outra pessoa carregar…"
           : "",
     );
-    if (!playing || peerWaiting) {
+    if (!playing || waitForPeer) {
+      if (v.playbackRate !== 1) v.playbackRate = 1;
       starting = undefined;
       if (!v.paused) v.pause();
     } else if (v.paused && !v.ended && !v.error && !starting && !needsTap) {
@@ -87,7 +118,7 @@ export function startSync(
             starting !== request ||
             video !== v ||
             !playing ||
-            peerWaiting ||
+            (peerWaiting && !waiting) ||
             (error instanceof Error && error.name === "AbortError")
           )
             return;
@@ -106,10 +137,14 @@ export function startSync(
   function command(action: Command, position: number) {
     if (!video || !validPosition(position)) return;
     if (action === "seek") {
+      driftSamples = 0;
       if (!guest) seekId++;
       seek(position);
     } else {
       playing = action === "play";
+      // Metadata can arrive during a tap, before the host answers. Replaying
+      // its previous paused state here would cancel the user-initiated play.
+      if (guest && lastState) lastState = { ...lastState, playing };
       if (playing) needsTap = false;
       if (playing && video.ended) seek(0);
     }
@@ -120,7 +155,21 @@ export function startSync(
 
   function follow(state: Extract<Message, { type: "state" }>) {
     lastState = state;
-    if (!video || video.readyState < 1) return;
+    if (!video) return;
+    if (video.readyState < 1) {
+      // Some phones do not fetch metadata until play() is requested.
+      // Leave a local tap intact until the host has received the command.
+      if (
+        mobileGuest &&
+        (video.currentSrc || video.getAttribute("src")) &&
+        (!state.playing || !needsTap)
+      ) {
+        playing = state.playing;
+        peerWaiting = state.waiting;
+        apply();
+      }
+      return;
+    }
     const pausedNow = playing && !state.playing;
     if (needsTap && state.playing && !playing) {
       send({ type: "command", action: "pause", position: video.currentTime });
@@ -134,20 +183,40 @@ export function startSync(
       video.readyState >= 3 &&
       !video.seeking;
     const target = state.position + (running ? latency : 0);
-    const drift = target - video.currentTime;
-    const distance = Math.abs(drift);
+    const distance = Math.abs(target - video.currentTime);
     const revision = state.seekId ?? 0;
-    let rate = 1;
     // Jump once on initial metadata or an explicit seek. A periodic update
     // must not discard the phone's buffer while it is still fetching a frame.
     if (appliedSeek !== revision && Number.isFinite(video.duration)) {
       appliedSeek = revision;
       driftSamples = 0;
-      if (distance > 0.06) seek(state.position);
+      const tolerance = guestClock() && revision === 0 ? 1 : 0.06;
+      if (Math.abs(state.position - video.currentTime) > tolerance)
+        seek(state.position);
       lastCorrection = performance.now();
-    } else if (pausedNow && !video.seeking && !waiting && distance > 0.15) {
-      seek(state.position);
     } else if (
+      pausedNow &&
+      !guestClock() &&
+      !video.seeking &&
+      !waiting &&
+      distance > 0.15
+    ) {
+      seek(state.position);
+    } else if (!guestClock()) {
+      correctDrift(video, target, running);
+    }
+    apply();
+  }
+
+  function correctDrift(
+    video: HTMLVideoElement,
+    target: number,
+    running: boolean,
+  ) {
+    const drift = target - video.currentTime;
+    const distance = Math.abs(drift);
+    let rate = 1;
+    if (
       running &&
       !video.paused &&
       bufferedEndAt(video.buffered, Math.min(video.currentTime, target)) >=
@@ -163,7 +232,60 @@ export function startSync(
       }
     } else driftSamples = 0;
     if (video.playbackRate !== rate) video.playbackRate = rate;
-    apply();
+  }
+
+  function playbackState(v: HTMLVideoElement): Sample["status"] {
+    if (v.error?.code === 2) return "network";
+    if (v.error?.code === 3) return "decode";
+    if (v.error) return "error";
+    if (needsTap) return "tap";
+    if (v.seeking) return "seeking";
+    if (v.paused && !playing) return "paused";
+    if (v.readyState < 3) return "loading";
+    if (waiting) return "waiting";
+    return v.paused ? "paused" : "playing";
+  }
+
+  function sample(v: HTMLVideoElement): Sample {
+    return {
+      status: playbackState(v),
+      position: v.currentTime,
+      reserve: Math.max(
+        0,
+        bufferedEndAt(v.buffered, v.currentTime) - v.currentTime,
+      ),
+      seekId: appliedSeek,
+      latency: guestClock() ? latency : undefined,
+    };
+  }
+
+  function receiveSample(v: HTMLVideoElement, info: Sample) {
+    if (
+      !validPosition(info.position) ||
+      !validPosition(info.reserve) ||
+      typeof info.status !== "string" ||
+      !Object.hasOwn(playbackStates, info.status)
+    )
+      return;
+    remoteSample = info;
+    sampledAt = performance.now();
+    // On a touch device leave native playback alone. Only the host adjusts
+    // its speed or seeks to compensate for drift between explicit commands.
+    if (
+      info.latency === undefined ||
+      !validPosition(info.latency) ||
+      info.latency > 0.4 ||
+      info.seekId !== seekId
+    )
+      return;
+    const running =
+      playing &&
+      !waiting &&
+      !peerWaiting &&
+      !v.seeking &&
+      v.readyState >= 3 &&
+      info.status === "playing";
+    correctDrift(v, info.position + info.latency, running);
   }
 
   channel.onmessage = ({ data }) => {
@@ -207,8 +329,10 @@ export function startSync(
           Math.min(0.4, (performance.now() - m.time) / 2000),
         );
     } else if (video) {
-      if (m.type === "ping" && Number.isFinite(m.time))
+      if (m.type === "ping" && Number.isFinite(m.time)) {
         send({ type: "pong", time: m.time });
+        if (m.sample) receiveSample(video, m.sample);
+      }
       if (m.type === "buffer" && typeof m.waiting === "boolean") {
         pendingMedia = undefined;
         peerWaiting = m.waiting;
@@ -228,7 +352,11 @@ export function startSync(
   const timer = setInterval(() => {
     if (guest) {
       checkProgress?.();
-      send({ type: "ping", time: performance.now() });
+      send({
+        type: "ping",
+        time: performance.now(),
+        sample: video && sample(video),
+      });
     } else {
       // A backgrounded tab may install its message handler after channel.open.
       if (pendingMedia && !channel.bufferedAmount) send(pendingMedia);
@@ -238,11 +366,22 @@ export function startSync(
 
   return {
     guest,
+    mobileGuest,
+    playbackInfo() {
+      const info = guest && video ? sample(video) : remoteSample;
+      if (!info) return "";
+      if (!guest && performance.now() - sampledAt > 5000)
+        return "Sem atualização do convidado há mais de 5 segundos.";
+      return `Convidado · ${playbackStates[info.status]} · ${info.position.toFixed(1)} s · ${info.reserve.toFixed(1)} s carregados à frente`;
+    },
     command,
     next: () => send({ type: "next" }),
     attach(v: HTMLVideoElement, hash: string, onNext?: () => void) {
       video = v;
       next = onNext;
+      remoteSample = undefined;
+      driftSamples = 0;
+      lastCorrection = performance.now();
       waiting = false;
       peerWaiting = false;
       let lastPosition = v.currentTime;
@@ -251,6 +390,14 @@ export function startSync(
       function buffer(value: boolean) {
         if (waiting === value) return;
         waiting = value;
+        // If both videos need data, pausing both can suspend both downloads.
+        // The first one to recover waits for the other.
+        if (
+          peerWaiting &&
+          playing &&
+          (!value || (v.paused && v.readyState >= 1))
+        )
+          apply();
         if (guest) send({ type: "buffer", waiting });
         else publish();
       }
@@ -273,7 +420,12 @@ export function startSync(
         } else publish();
       };
       const progressed = () => {
-        if (resuming && !v.seeking && v.currentTime > lastPosition + 0.05) {
+        if (
+          (resuming || (mobileGuest && waiting && playing)) &&
+          !v.paused &&
+          !v.seeking &&
+          v.currentTime > lastPosition + 0.05
+        ) {
           resuming = false;
           ready();
         }
@@ -281,7 +433,7 @@ export function startSync(
       if (guest) {
         v.addEventListener("timeupdate", progressed);
         checkProgress = () => {
-          if (!playing || peerWaiting || v.ended || needsTap) {
+          if (!playing || (peerWaiting && !waiting) || v.ended || needsTap) {
             resuming = false;
             stalledTicks = 0;
           } else if (
@@ -294,6 +446,7 @@ export function startSync(
             stall();
             // Try waking a stalled decoder once, without reloading the stream.
             if (
+              !mobileGuest &&
               !resuming &&
               !v.paused &&
               !v.seeking &&

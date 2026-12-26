@@ -619,3 +619,157 @@ test("no speed changes or automatic jumps outside the buffered range during star
     guest.close();
   }
 });
+
+test("simultaneous waiting keeps both downloads active until one player is ready", async () => {
+  const { a, b, flush } = link();
+  const pc = new TestVideo(),
+    phone = new TestVideo();
+  const host = startSync(
+    a,
+    false,
+    () => {},
+    () => {},
+  );
+  const guest = startSync(
+    b,
+    true,
+    () => {},
+    () => {},
+  );
+  try {
+    host.attach(pc.element(), mediaHash);
+    flush();
+    guest.attach(phone.element(), "");
+    flush();
+    guest.command("play", 0);
+    flush();
+    await Promise.resolve();
+    pc.readyState = phone.readyState = 2;
+    pc.dispatchEvent(new Event("waiting"));
+    phone.dispatchEvent(new Event("waiting"));
+    flush();
+    assert.ok(
+      !phone.paused && !pc.paused,
+      "mutual waiting must not pause both videos",
+    );
+    pc.readyState = 4;
+    pc.dispatchEvent(new Event("canplay"));
+    flush();
+    assert.ok(pc.paused && !phone.paused);
+    phone.readyState = 4;
+    phone.dispatchEvent(new Event("playing"));
+    flush();
+    assert.ok(!pc.paused && !phone.paused);
+  } finally {
+    host.close();
+    guest.close();
+  }
+});
+
+test("a tap before metadata survives loading before the host can answer", () => {
+  const { a, b, flush } = link();
+  const pc = new TestVideo(),
+    phone = new TestVideo();
+  Object.assign(phone, {
+    readyState: 0,
+    currentSrc: "https://provider.example/test.mp4",
+  });
+  const host = startSync(
+    a,
+    false,
+    () => {},
+    () => {},
+  );
+  const guest = startSync(
+    b,
+    true,
+    () => {},
+    () => {},
+    true,
+  );
+  try {
+    pc.currentTime = 25;
+    host.attach(pc.element(), mediaHash);
+    flush();
+    guest.attach(phone.element(), "");
+    flush();
+    guest.command("play", 0);
+    phone.readyState = 1;
+    phone.dispatchEvent(new Event("loadedmetadata"));
+    assert.equal(phone.paused, false);
+    assert.equal(phone.currentTime, 25);
+    flush();
+    assert.ok(pc.paused && !phone.paused);
+    phone.currentTime += 0.2;
+    phone.dispatchEvent(new Event("timeupdate"));
+    flush();
+    assert.ok(!pc.paused && !phone.paused);
+  } finally {
+    host.close();
+    guest.close();
+  }
+});
+
+test("touch guest keeps native speed, host follows and reports the guest's buffer", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { a, b, flush } = link();
+  const pc = new TestVideo(),
+    phone = new TestVideo();
+  const host = startSync(
+    a,
+    false,
+    () => {},
+    () => {},
+  );
+  const guest = startSync(
+    b,
+    true,
+    () => {},
+    () => {},
+    true,
+  );
+  let plays = 0;
+  phone.play = async () => {
+    plays++;
+    phone.paused = false;
+  };
+  try {
+    pc.currentTime = 0.6;
+    host.attach(pc.element(), mediaHash);
+    flush();
+    guest.attach(phone.element(), "");
+    flush();
+    assert.equal(phone.currentTime, 0);
+    guest.command("play", 0);
+    flush();
+    for (let i = 1; i <= 6; i++) {
+      pc.currentTime = i + 0.6;
+      phone.currentTime = i;
+      t.mock.timers.tick(1000);
+      flush();
+      assert.equal(phone.currentTime, i);
+      assert.equal(phone.playbackRate, 1);
+      assert.equal(pc.playbackRate, 0.95);
+    }
+    assert.match(host.playbackInfo(), /reproduzindo · 6.0 s · 84.0 s/);
+    assert.equal(host.playbackInfo(), guest.playbackInfo());
+    t.mock.timers.tick(3000);
+    flush();
+    assert.ok(pc.paused);
+    assert.equal(plays, 1, "do not interrupt native playback to retry");
+    assert.match(host.playbackInfo(), /aguardando reprodução/);
+    phone.currentTime += 0.5;
+    phone.dispatchEvent(new Event("timeupdate"));
+    flush();
+    assert.ok(!pc.paused);
+    host.command("seek", 42);
+    flush();
+    assert.equal(phone.currentTime, 42);
+    guest.command("pause", 42);
+    flush();
+    assert.ok(pc.paused && phone.paused);
+  } finally {
+    host.close();
+    guest.close();
+  }
+});

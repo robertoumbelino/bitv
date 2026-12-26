@@ -403,6 +403,8 @@ export function Player({
           document.visibilityState === "visible",
       }),
       refill: () => {
+        // A native refill seeks even when frames are still advancing.
+        if (sync?.mobileGuest && !hlsRef.current) return;
         bufferRestartPosition.current = v.currentTime;
         restartBuffering(v, hlsRef.current);
       },
@@ -435,7 +437,7 @@ export function Player({
       recovery.stop();
       vodPlayback.current = null;
     };
-  }, [url, live, attempt, sync?.guest]);
+  }, [url, live, attempt, sync?.guest, sync?.mobileGuest]);
   useEffect(() => {
     const handler = () =>
       setFullscreen(document.fullscreenElement === frame.current);

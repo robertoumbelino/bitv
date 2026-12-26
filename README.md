@@ -60,7 +60,7 @@ O link leva o endereço da transmissão no trecho depois de `#share=`. Esse trec
 
 Em um filme ou episódio, clique em **Assistir juntos** e depois em **Copiar convite**. Mantenha a aba aberta. A outra pessoa abre o link, aceita e envia o código de resposta de volta. Cole esse código no player e clique em **Conectar**. Quando aparecer **Assistindo juntos**, dê play em qualquer um dos dois navegadores.
 
-Os dois podem pausar, retomar, mudar a posição e passar ao próximo episódio. Se um vídeo parar para carregar, o outro espera. O Bitv usa a posição do anfitrião como referência para corrigir diferenças. Volume e tela cheia são individuais. Clique em **Assistindo juntos → Encerrar sessão** para sair. Recarregar a página também encerra a conexão.
+Os dois podem pausar, retomar, mudar a posição e passar ao próximo episódio. Se um vídeo parar para carregar, o outro espera. Quando o convidado usa o celular, o anfitrião ajusta a reprodução para acompanhar o celular. Nos demais casos, o convidado acompanha o anfitrião. Em **Assistindo juntos**, os dois podem ver a posição do convidado, o estado do vídeo e quantos segundos já carregaram à frente. Essas informações passam diretamente entre os navegadores. Volume e tela cheia são individuais. Clique em **Assistindo juntos → Encerrar sessão** para sair. Recarregar a página também encerra a conexão.
 
 Se o convidado estiver em outro aplicativo, o anfitrião mantém a tentativa de conexão por até 90 segundos depois de clicar em **Conectar**. Volte à aba original sem recarregá-la. Se o sistema encerrar a aba ou o canal, será preciso criar outro convite. No celular, toque em **Reproduzir** se o navegador exigir um toque para iniciar o vídeo.
 

@@ -68,7 +68,13 @@ export function useTogether(invitation?: string) {
         (channel) => {
           const current = active.current;
           if (!current || current.peer !== peer) return;
-          current.sync = startSync(channel, guest, setItem, setStatus);
+          current.sync = startSync(
+            channel,
+            guest,
+            setItem,
+            setStatus,
+            guest && window.matchMedia("(pointer: coarse)").matches,
+          );
           setSync(current.sync);
           setCode("");
           setPhase("connected");
@@ -87,7 +93,9 @@ export function useTogether(invitation?: string) {
       active.current = { peer };
       const description = await peer.prepare();
       if (active.current?.peer !== peer || active.current.sync) return;
-      setCode(guest ? description : invitationUrl(location.origin, description));
+      setCode(
+        guest ? description : invitationUrl(location.origin, description),
+      );
       setPhase("ready");
     } catch {
       if (peer && active.current?.peer !== peer) return;

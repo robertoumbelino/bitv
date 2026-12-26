@@ -31,6 +31,16 @@ export function TogetherControls({
   const dialog = useRef<HTMLDialogElement>(null);
   const [answer, setAnswer] = useState("");
   const connected = !!room.sync;
+  const [open, setOpen] = useState(false);
+  const [info, setInfo] = useState("");
+  useEffect(() => {
+    const sync = room.sync;
+    if (!open || !sync) return;
+    const update = () => setInfo(sync.playbackInfo());
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [open, room.sync]);
   const [ended, setEnded] = useState(false);
   useEffect(() => {
     if (room.phase !== "ended") {
@@ -57,6 +67,7 @@ export function TogetherControls({
         title={title}
         onClick={() => {
           dialog.current?.showModal();
+          setOpen(true);
           if (room.phase === "idle" || room.phase === "ended") {
             pause();
             void room.begin();
@@ -80,6 +91,10 @@ export function TogetherControls({
         className="duo-card"
         ref={dialog}
         aria-label={title}
+        onClose={() => {
+          setOpen(false);
+          setInfo("");
+        }}
         onCancel={(e) => {
           e.preventDefault();
           dialog.current?.close();
@@ -104,6 +119,7 @@ export function TogetherControls({
               Vocês estão conectados. Os dois podem pausar, dar play e mudar a
               posição do vídeo.
             </p>
+            {info && <p>{info}</p>}
             <button
               className="button secondary"
               onClick={() => {
