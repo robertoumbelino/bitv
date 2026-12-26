@@ -218,7 +218,7 @@ test("opening a legacy Core Play library atomically migrates saved playback URLs
     username: "user",
     password: "pass",
   });
-  assert.equal(migrated.library!.providerOrigin, "http://aze11.com");
+  assert.equal(migrated.library!.providerOrigin, "http://dde11.com");
   const database = await openDB("bitv", 1);
   assert.deepEqual(await database.get("state", "config"), migrated.config);
   database.close();
@@ -227,16 +227,16 @@ test("opening a legacy Core Play library atomically migrates saved playback URLs
   assert.equal(migrated.library!.items[0].id, movie.id);
   assert.equal(
     migrated.library!.items[0].streamUrl,
-    "http://aze11.com/movie/user/pass/1.mp4",
+    "http://dde11.com/movie/user/pass/1.mp4",
   );
   assert.equal(migrated.library!.items[0].image, movie.image);
   assert.equal(
     migrated.library!.epgUrl,
-    "http://aze11.com/xmltv.php?username=user&password=pass",
+    "http://dde11.com/xmltv.php?username=user&password=pass",
   );
   const expectedEpisode = {
     ...episode,
-    streamUrl: "http://aze11.com/series/user/pass/9.mp4",
+    streamUrl: "http://dde11.com/series/user/pass/9.mp4",
   };
   assert.deepEqual(migrated.library!.items[1].episodes, [expectedEpisode]);
   assert.deepEqual(await readDetails("original-source:series:2"), {
@@ -312,7 +312,7 @@ test("provider accounts migrate cached links from any previous host without URL-
     await saveDetails("stable-account:series:stable", { episodes: [episode] });
     const migrated = await readState();
     assert.deepEqual(migrated.config, state.config);
-    assert.equal(migrated.library!.providerOrigin, "http://aze11.com");
+    assert.equal(migrated.library!.providerOrigin, "http://dde11.com");
     assert.equal(migrated.library!.sourceId, state.library.sourceId);
     assert.equal(
       migrated.library!.items[0].image,
@@ -320,11 +320,11 @@ test("provider accounts migrate cached links from any previous host without URL-
     );
     assert.equal(
       migrated.library!.epgUrl,
-      "http://aze11.com/xmltv.php?username=user&password=pass",
+      "http://dde11.com/xmltv.php?username=user&password=pass",
     );
     const expectedEpisode = {
       ...episode,
-      streamUrl: "http://aze11.com/series/user/pass/2.mp4",
+      streamUrl: "http://dde11.com/series/user/pass/2.mp4",
     };
     assert.deepEqual(migrated.library!.items[0].episodes, [expectedEpisode]);
     assert.deepEqual(await readDetails("stable-account:series:stable"), {

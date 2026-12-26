@@ -9,6 +9,7 @@ const DEFAULT_SEGMENT_DURATION = 6;
 const MIN_THROUGHPUT_WINDOW = 5000;
 const SEGMENT_GRACE = 1000;
 const CHECK_INTERVAL = 1000;
+const PAUSED_DOWNLOAD_TIMEOUT = 60000;
 
 interface PlaybackSnapshot {
   position: number;
@@ -18,6 +19,7 @@ interface PlaybackSnapshot {
   bufferedEnd?: number;
   duration?: number;
   segmentDuration?: number;
+  download: "loading" | "idle" | "failed" | "hls";
 }
 
 // Observe actual playback progress; a `playing` event alone does not prove recovery.
@@ -32,7 +34,7 @@ export function startPlaybackRecovery({
   cancel = (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
 }: {
   snapshot: () => PlaybackSnapshot;
-  recover: () => void;
+  recover: (reason: "stall" | "resume") => void;
   recovered: () => void;
   failed: () => void;
   refill?: () => void;
@@ -54,6 +56,22 @@ export function startPlaybackRecovery({
   let lastBufferGrowth = now();
   let lastRefill = -Infinity;
   let refillAttempts = 0;
+  let pausedQuietSince: number | undefined;
+
+  function tryRefill(time: number) {
+    if (!refill || time - lastRefill < 30000 || refillAttempts >= 2) return;
+    lastRefill = time;
+    refillAttempts++;
+    growthWindowStartedAt = undefined;
+    growthWindowReserve = undefined;
+    decliningSamples = 0;
+    try {
+      refill();
+    } catch {
+      /* Let the stall watchdog handle persistent failures. */
+    }
+  }
+
   function check() {
     if (stopped) return;
     const state = snapshot();
@@ -67,6 +85,7 @@ export function startPlaybackRecovery({
       bufferEnd !== undefined &&
       lastBufferEnd !== undefined &&
       bufferEnd > lastBufferEnd + RESERVE_TOLERANCE;
+    if (bufferGrew && pausedQuietSince !== undefined) pausedQuietSince = time;
     if (bufferGrew || !state.active || state.seeking || !state.ready)
       lastBufferGrowth = time;
     if (
@@ -135,23 +154,7 @@ export function startPlaybackRecovery({
         growthWindowReserve ??= reserve;
       }
     }
-    if (
-      (reserveAtRisk || growthOverdue || sustainedLoss) &&
-      time - lastRefill >= 30000 &&
-      refillAttempts < 2
-    ) {
-      lastRefill = time;
-      refillAttempts++;
-      growthWindowStartedAt = undefined;
-      growthWindowReserve = undefined;
-      decliningSamples = 0;
-      // A failed preventive attempt must not disable the normal stall recovery.
-      try {
-        refill?.();
-      } catch {
-        /* Let the stall watchdog handle persistent failures. */
-      }
-    }
+    if (reserveAtRisk || growthOverdue || sustainedLoss) tryRefill(time);
     lastBufferEnd = bufferEnd;
     if (!state.active) {
       lastProgress = stableSince = time;
@@ -177,7 +180,7 @@ export function startPlaybackRecovery({
         }
         attempts++;
         recovering = true;
-        recover();
+        recover("stall");
       }
     }
     lastPosition = state.position;
@@ -185,6 +188,47 @@ export function startPlaybackRecovery({
   }
   timer = schedule(check, CHECK_INTERVAL);
   return {
+    pause() {
+      pausedQuietSince = now();
+    },
+    // Distinguish a real pause from a hidden tab or an offline interval.
+    // Return true only when the new source will take care of calling play().
+    resume() {
+      if (stopped || pausedQuietSince === undefined) return false;
+      const time = now();
+      const quietTime = time - pausedQuietSince;
+      pausedQuietSince = undefined;
+      lastProgress = stableSince = lastBufferGrowth = time;
+      const state = snapshot();
+      if (
+        !state.active ||
+        !state.ready ||
+        state.seeking ||
+        state.download === "idle"
+      )
+        return false;
+      if (
+        state.download !== "failed" &&
+        (quietTime < PAUSED_DOWNLOAD_TIMEOUT ||
+          state.bufferedEnd === undefined ||
+          !Number.isFinite(state.duration) ||
+          state.bufferedEnd >= state.duration! - 0.5 ||
+          (lastBufferEnd !== undefined &&
+            state.bufferedEnd > lastBufferEnd + RESERVE_TOLERANCE))
+      )
+        return false;
+      if (state.download === "hls") {
+        tryRefill(time);
+        return false;
+      }
+      // A same-position seek can reuse a hung native request. Reopen it
+      // before playing, but leave intentionally suspended downloads alone.
+      if (attempts >= MAX_ATTEMPTS) return false;
+      attempts++;
+      recovering = true;
+      recover("resume");
+      return true;
+    },
     stop() {
       stopped = true;
       cancel(timer);

@@ -23,7 +23,7 @@ export function MediaRail({
   const ref = useRef<HTMLDivElement>(null);
   if (!items.length) return null;
   return (
-    <section className="media-section">
+    <section className="media-section" aria-label={title}>
       <div className="section-heading">
         <h2>{title}</h2>
         <div className="rail-actions">

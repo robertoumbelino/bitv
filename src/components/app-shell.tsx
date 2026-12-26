@@ -1,6 +1,6 @@
 "use client";
 import Link from "@/lib/navigation";
-import { usePathname, useRouter } from "@/lib/navigation";
+import { useHash, usePathname, useRouter } from "@/lib/navigation";
 import { useEffect } from "react";
 import dynamic from "next/dynamic";
 import { LoadingSkeleton } from "./loading-skeleton";
@@ -15,8 +15,14 @@ import {
   Tv,
   Bookmark,
 } from "lucide-react";
+import {
+  useRemoteNavigation,
+  useRemotePageFocus,
+} from "./use-remote-navigation";
 import { Brand } from "./brand";
-import { useLibrary } from "./library-context";
+import { invitePrefix } from "@/lib/together-peer";
+import { sharePrefix } from "@/lib/share";
+import { LibraryProvider, useLibrary } from "./library-context";
 import { Onboarding } from "@/features/onboarding";
 import { Home } from "@/features/home";
 import { Catalog } from "@/features/catalog";
@@ -24,6 +30,10 @@ import { Detail } from "@/features/detail";
 const Watch = dynamic(
   () => import("@/features/watch").then((module) => module.Watch),
   { loading: () => <LoadingSkeleton /> },
+);
+const SharedWatch = dynamic(
+  () => import("@/features/shared-watch").then((module) => module.SharedWatch),
+  { loading: () => <div className="app-loading">Carregando transmissão…</div> },
 );
 const Live = dynamic(
   () => import("@/features/live").then((module) => module.Live),
@@ -38,9 +48,22 @@ const nav = [
   { href: "/favorites", label: "Minha lista", icon: Bookmark },
 ];
 export function AppShell() {
+  useRemoteNavigation();
+  const hash = useHash();
+  if (hash === null) return <div className="app-loading">Carregando Bitv…</div>;
+  if (hash.startsWith(sharePrefix) || hash.startsWith(invitePrefix))
+    return <SharedWatch key={hash} hash={hash} />;
+  return (
+    <LibraryProvider>
+      <LibraryShell />
+    </LibraryProvider>
+  );
+}
+function LibraryShell() {
   const path = usePathname(),
     router = useRouter();
   const { ready, library, notice, clearNotice } = useLibrary();
+  useRemotePageFocus(library?.sourceId);
   useEffect(() => {
     if (!notice) return;
     const id = setTimeout(clearNotice, 5000);

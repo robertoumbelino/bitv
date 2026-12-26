@@ -2,7 +2,7 @@ import type { SourceConfig } from "@/types/media";
 import { stableId } from "./media";
 
 // Future host changes only need to update this value and publish the app.
-export const CORE_PLAY_HOST = "http://aze11.com";
+export const CORE_PLAY_HOST = "http://dde11.com";
 const LEGACY_CORE_PLAY_HOST = "http://cdc22.com";
 // Recognizes URL-only settings saved before provider-based accounts existed.
 const CORE_PLAY_ORIGINS = [

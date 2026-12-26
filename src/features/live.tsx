@@ -2,6 +2,7 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "@/lib/navigation";
 import { Check, Heart, LoaderCircle, Radio, Search } from "lucide-react";
+import { usePaginatedListFocus } from "@/components/use-remote-navigation";
 import { useLibrary } from "@/components/library-context";
 import { CategorySelect } from "@/components/category-select";
 import { Player } from "@/components/player";
@@ -20,6 +21,7 @@ export function Live() {
   const [programs, setPrograms] = useState<Program[]>([]),
     [epgLoading, setEpgLoading] = useState(false),
     [epgError, setEpgError] = useState(false);
+  const list = usePaginatedListFocus(limit);
   const deferred = useDeferredValue(query);
   const [now, setNow] = useState(() => Date.now());
   const guideWindow = Math.floor(now / 300000);
@@ -147,7 +149,7 @@ export function Live() {
             <Heart size={14} /> Favoritos
           </button>
         </div>
-        <div className="channel-list">
+        <div className="channel-list" ref={list}>
           {filtered.slice(0, limit).map((c) => (
             <div
               className={`channel-row ${current.id === c.id ? "selected" : ""}`}

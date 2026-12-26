@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
+import { remoteKey } from "@/lib/remote";
 import { searchKey } from "@/lib/media";
 
 export function DropdownSelect<Value extends string | number>({
@@ -86,25 +87,23 @@ export function DropdownSelect<Value extends string | number>({
     setOpen(true);
   };
   const navigate = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    const key = remoteKey(event);
+    if (key === "ArrowDown" || key === "ArrowUp") {
+      if (!open) return;
       event.preventDefault();
-      if (!open) show();
-      else
-        setActive(
-          Math.max(
-            0,
-            Math.min(
-              filtered.length - 1,
-              activeIndex + (event.key === "ArrowDown" ? 1 : -1),
-            ),
+      setActive(
+        Math.max(
+          0,
+          Math.min(
+            filtered.length - 1,
+            activeIndex + (key === "ArrowDown" ? 1 : -1),
           ),
-        );
-    } else if (
-      open &&
-      (event.key === "Enter" || (!search && event.key === " "))
-    ) {
+        ),
+      );
+    } else if (open && (key === "Enter" || (!search && event.key === " "))) {
       event.preventDefault();
-      if (filtered[activeIndex]) choose(filtered[activeIndex].value);
+      if (!event.repeat && filtered[activeIndex])
+        choose(filtered[activeIndex].value);
     } else if (
       !search &&
       open &&
@@ -148,7 +147,11 @@ export function DropdownSelect<Value extends string | number>({
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && open) {
+        if (
+          open &&
+          remoteKey(event) === "Back" &&
+          !(search && (event.key === "Backspace" || event.keyCode === 8))
+        ) {
           event.preventDefault();
           event.stopPropagation();
           setOpen(false);

@@ -31,6 +31,11 @@ export function Settings() {
   const [changing, setChanging] = useState(false),
     [confirming, setConfirming] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
+  const cancelRemoval = () => {
+    // Close before unmounting so the browser returns focus to the trigger.
+    dialog.current?.close();
+    setConfirming(false);
+  };
   useEffect(() => {
     if (!confirming) return;
     const element = dialog.current;
@@ -205,7 +210,7 @@ export function Settings() {
           aria-modal="true"
           aria-labelledby="clear-title"
           aria-describedby="clear-description"
-          onCancel={() => setConfirming(false)}
+          onCancel={cancelRemoval}
         >
           <Trash2 size={26} />
           <h2 id="clear-title">Remover sua biblioteca?</h2>
@@ -217,7 +222,7 @@ export function Settings() {
             <button
               autoFocus
               className="button secondary"
-              onClick={() => setConfirming(false)}
+              onClick={cancelRemoval}
             >
               Cancelar
             </button>

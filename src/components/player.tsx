@@ -20,38 +20,55 @@ import { clockLabel } from "@/lib/media";
 import { startPlaybackRecovery } from "@/lib/playback-recovery";
 import { bufferedEndAt, restartBuffering } from "@/lib/playback-buffer";
 import { startLivePlayback } from "@/lib/live-playback";
-import { useLibrary } from "./library-context";
+import { useOptionalLibrary } from "./library-context";
+import { shareUrl } from "@/lib/share";
+import { TogetherControls } from "./together-controls";
+import type { Together } from "./use-together";
+import { ShareButton } from "./share-button";
+import { remoteKey } from "@/lib/remote";
 import { DropdownSelect } from "./dropdown-select";
+
+type FullscreenVideo = HTMLVideoElement & {
+  webkitSupportsFullscreen?: boolean;
+  webkitEnterFullscreen?: () => void;
+};
+
 export function Player({
   media,
   episode,
   onNext,
+  room,
 }: {
+  room?: Together;
   media: Media;
   episode?: Episode;
   onNext?: () => void;
 }) {
-  const video = useRef<HTMLVideoElement>(null),
+  const video = useRef<FullscreenVideo>(null),
     frame = useRef<HTMLDivElement>(null),
     hlsRef = useRef<Hls | null>(null);
-  const { progress, saveProgress, preferences, setPreferences } = useLibrary();
+  const library = useOptionalLibrary();
+  const { saveProgress, preferences, setPreferences } = library ?? {};
   const [playing, setPlaying] = useState(false),
     [busy, setBusy] = useState(true),
     [error, setError] = useState(""),
     [attempt, setAttempt] = useState(0);
   const [recoveryAttempt, setRecoveryAttempt] = useState(0),
     [recovering, setRecovering] = useState(false);
-  const wantsPlayback = useRef(true),
+  const wantsPlayback = useRef(!room?.sync),
     reloading = useRef(true),
     playbackFailed = useRef(false);
   const bufferRestartPosition = useRef<number | undefined>(undefined);
+  const vodPlayback = useRef<ReturnType<typeof startPlaybackRecovery> | null>(
+    null,
+  );
   const livePlayback = useRef<ReturnType<typeof startLivePlayback> | null>(
     null,
   );
   const liveConnection = useRef(0);
   const [position, setPosition] = useState(0),
     [duration, setDuration] = useState(0),
-    [volume, setVolume] = useState(preferences.volume),
+    [volume, setVolume] = useState(preferences?.volume ?? 1),
     [fullscreen, setFullscreen] = useState(false),
     [expanded, setExpanded] = useState(false);
   const [levels, setLevels] = useState<{ height: number; index: number }[]>([]),
@@ -72,7 +89,9 @@ export function Player({
       const controls = frame.current?.querySelector(".player-controls");
       // Keep slider dragging and open quality menus usable. Focus alone can
       // linger after a keyboard action, so it must not prevent the idle timeout.
-      if (controls?.querySelector(':active, [aria-expanded="true"]')) {
+      if (
+        controls?.querySelector(':active, [aria-expanded="true"], dialog[open]')
+      ) {
         controlsTimer.current = setTimeout(hideWhenIdle, 3000);
         return;
       }
@@ -91,7 +110,32 @@ export function Player({
   }, [revealControls]);
   const live = media.kind === "channel",
     url = episode?.streamUrl || media.streamUrl;
-  const saved = progress[media.id],
+  const sync = room?.sync;
+  const nextRef = useRef(onNext);
+  nextRef.current = onNext;
+  const canAdvance = !!onNext;
+  useEffect(() => {
+    const v = video.current;
+    if (!sync || !v || live || !url) return;
+    const hash = sync.guest
+      ? ""
+      : new URL(shareUrl(location.origin, media, episode)).hash;
+    return sync.attach(
+      v,
+      hash,
+      canAdvance ? () => nextRef.current?.() : undefined,
+    );
+  }, [
+    sync,
+    url,
+    live,
+    canAdvance,
+    media.title,
+    episode?.title,
+    episode?.season,
+    episode?.number,
+  ]);
+  const saved = library?.progress[media.id],
     initial = useRef(
       saved &&
         (!episode || saved.episodeId === episode.id) &&
@@ -111,7 +155,7 @@ export function Player({
         !v.seeking &&
         startApplied.current
       )
-        saveProgress({
+        saveProgress?.({
           mediaId: media.id,
           episodeId: episode?.id,
           position: v.currentTime,
@@ -198,8 +242,8 @@ export function Player({
                     v.readyState >= 3 &&
                     bufferedEndAt(v.buffered, v.currentTime) - v.currentTime >
                       0.1;
-                  reloading.current = !stillPlaying;
-                  setBusy(!stillPlaying);
+                  reloading.current = wantsPlayback.current && !stillPlaying;
+                  setBusy(reloading.current);
                   return;
                 }
                 playbackFailed.current = true;
@@ -334,6 +378,13 @@ export function Player({
       snapshot: () => ({
         position: startApplied.current ? v.currentTime : initial.current,
         ready: startApplied.current,
+        download: v.error
+          ? "failed"
+          : hlsRef.current
+            ? "hls"
+            : v.networkState === v.NETWORK_LOADING
+              ? "loading"
+              : "idle",
         seeking: v.seeking,
         bufferedEnd: bufferedEndAt(v.buffered, v.currentTime),
         duration: v.duration,
@@ -350,10 +401,10 @@ export function Player({
         bufferRestartPosition.current = v.currentTime;
         restartBuffering(v, hlsRef.current);
       },
-      recover: () => {
+      recover: (reason) => {
         bufferRestartPosition.current = undefined;
         reloading.current = true;
-        setRecovering(true);
+        setRecovering(reason === "stall");
         setBusy(true);
         setRecoveryAttempt((value) => value + 1);
       },
@@ -374,7 +425,11 @@ export function Player({
         );
       },
     });
-    return () => recovery.stop();
+    vodPlayback.current = recovery;
+    return () => {
+      recovery.stop();
+      vodPlayback.current = null;
+    };
   }, [url, live, attempt]);
   useEffect(() => {
     const handler = () =>
@@ -383,18 +438,24 @@ export function Player({
     return () => document.removeEventListener("fullscreenchange", handler);
   }, []);
   useEffect(() => {
-    if (!expanded) return;
+    if (!immersive) return;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setExpanded(false);
+      if (event.defaultPrevented || remoteKey(event) !== "Back") return;
+      event.preventDefault();
+      if (event.repeat) return;
+      if (document.fullscreenElement)
+        void document.exitFullscreen().catch(() => {});
+      else setExpanded(false);
+      frame.current?.focus({ preventScroll: true });
     };
     document.addEventListener("keydown", escape);
     return () => {
       document.body.style.overflow = overflow;
       document.removeEventListener("keydown", escape);
     };
-  }, [expanded]);
+  }, [immersive]);
   useEffect(() => {
     const handler = () => save();
     window.addEventListener("pagehide", handler);
@@ -404,15 +465,27 @@ export function Player({
       document.removeEventListener("visibilitychange", handler);
     };
   }, [save]);
+  const retry = () => {
+    playbackFailed.current = false;
+    wantsPlayback.current = true;
+    setRecovering(false);
+    setAttempt((a) => a + 1);
+    frame.current?.focus({ preventScroll: true });
+  };
   const togglePlay = () => {
     const v = video.current;
     if (v) {
+      if (sync) {
+        sync.command(v.paused ? "play" : "pause", v.currentTime);
+        return;
+      }
       if (!wantsPlayback.current || (!reloading.current && v.paused)) {
         wantsPlayback.current = true;
         if (live) {
           livePlayback.current?.resume();
           return;
         }
+        if (vodPlayback.current?.resume()) return;
         void v
           .play()
           .catch(() =>
@@ -429,24 +502,48 @@ export function Player({
   };
   const seek = (value: number) => {
     const v = video.current;
-    if (v && Number.isFinite(v.duration))
-      v.currentTime = Math.max(0, Math.min(v.duration, value));
+    if (v && Number.isFinite(v.duration)) {
+      const target = Math.max(0, Math.min(v.duration, value));
+      if (sync) sync.command("seek", target);
+      else v.currentTime = target;
+    }
   };
+  const skip = (seconds: number) =>
+    seek((video.current?.currentTime ?? position) + seconds);
   const changeVolume = (value: number) => {
     if (video.current) {
       video.current.volume = value;
       video.current.muted = value === 0;
       setVolume(value);
-      setPreferences({ ...preferences, volume: value });
+      if (preferences) setPreferences?.({ ...preferences, volume: value });
     }
   };
   const toggleFullscreen = () => {
-    if (expanded) setExpanded(false);
-    else if (document.fullscreenElement)
+    if (expanded) {
+      setExpanded(false);
+      return;
+    }
+    if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => {});
-    else if (frame.current?.requestFullscreen)
-      void frame.current.requestFullscreen().catch(() => setExpanded(true));
-    else setExpanded(true);
+      return;
+    }
+    const player = frame.current;
+    if (document.fullscreenEnabled && player?.requestFullscreen) {
+      void player
+        .requestFullscreen({ navigationUI: "hide" })
+        .catch(() => setExpanded(true));
+      return;
+    }
+    const v = video.current;
+    if (v?.webkitSupportsFullscreen && v.webkitEnterFullscreen) {
+      try {
+        v.webkitEnterFullscreen();
+        return;
+      } catch {
+        // WebKit can refuse fullscreen for the current video.
+      }
+    }
+    setExpanded(true);
   };
   return (
     <div
@@ -467,18 +564,49 @@ export function Player({
       onBlurCapture={revealControls}
       onKeyDownCapture={revealControls}
       onKeyDown={(e) => {
+        if (
+          e.defaultPrevented ||
+          e.metaKey ||
+          e.ctrlKey ||
+          e.altKey ||
+          e.shiftKey
+        )
+          return;
+        if (["MediaPlay", "MediaPause", "MediaPlayPause"].includes(e.key)) {
+          e.preventDefault();
+          if (
+            !e.repeat &&
+            (e.key === "MediaPlayPause" ||
+              (e.key === "MediaPlay") !== wantsPlayback.current)
+          ) {
+            if (error) retry();
+            else togglePlay();
+          }
+          return;
+        }
+        if (
+          !live &&
+          (e.key === "MediaFastForward" || e.key === "MediaRewind")
+        ) {
+          e.preventDefault();
+          skip(e.key === "MediaFastForward" ? 10 : -10);
+          return;
+        }
         if ((e.target as HTMLElement).closest("button,input,select")) return;
-        if (e.key === " ") {
+        const key = remoteKey(e);
+        if (e.key === " " || key === "Enter") {
           e.preventDefault();
-          togglePlay();
+          if (e.repeat) return;
+          if (error) retry();
+          else togglePlay();
         }
-        if (e.key === "ArrowRight" && !live) {
+        if (key === "ArrowRight" && !live) {
           e.preventDefault();
-          seek(position + 10);
+          skip(10);
         }
-        if (e.key === "ArrowLeft" && !live) {
+        if (key === "ArrowLeft" && !live) {
           e.preventDefault();
-          seek(position - 10);
+          skip(-10);
         }
         if (e.key === "f") toggleFullscreen();
       }}
@@ -486,7 +614,7 @@ export function Player({
       <video
         ref={video}
         playsInline
-        preload={live ? "auto" : "metadata"}
+        preload={live || sync ? "auto" : "metadata"}
         aria-label={episode?.title || media.title}
         onClick={() => {
           if (revealOnlyTouch.current) {
@@ -502,10 +630,17 @@ export function Player({
             return;
           }
           wantsPlayback.current = true;
+          // Native controls (e.g. fullscreen) bypass togglePlay.
+          if (vodPlayback.current?.resume()) return;
           setPlaying(true);
         }}
         onPause={() => {
-          if (reloading.current && wantsPlayback.current) return;
+          if (reloading.current && wantsPlayback.current && !sync) return;
+          if (sync) {
+            reloading.current = false;
+            setBusy(false);
+            setRecovering(false);
+          }
           // The browser can emit pause before ended/error. A live source ending
           // unexpectedly is not an intentional user pause.
           if (
@@ -517,6 +652,7 @@ export function Player({
             return;
           }
           wantsPlayback.current = false;
+          vodPlayback.current?.pause();
           setPlaying(false);
           save();
         }}
@@ -544,7 +680,8 @@ export function Player({
           v.volume = volume;
           setDuration(Number.isFinite(v.duration) ? v.duration : 0);
           if (!startApplied.current && !live && Number.isFinite(v.duration)) {
-            v.currentTime = Math.min(initial.current, v.duration);
+            if (!sync?.guest)
+              v.currentTime = Math.min(initial.current, v.duration);
             startApplied.current = true;
           }
         }}
@@ -574,7 +711,7 @@ export function Player({
           wantsPlayback.current = false;
           save();
           setPlaying(false);
-          if (preferences.autoplayNext) onNext?.();
+          if (preferences?.autoplayNext) onNext?.();
         }}
         onError={() => {
           if (live && [2, 3].includes(video.current?.error?.code ?? 0)) {
@@ -584,8 +721,8 @@ export function Player({
           }
           if (video.current?.getAttribute("src")) {
             if (!live && [2, 3].includes(video.current.error?.code ?? 0)) {
-              reloading.current = true;
-              setBusy(true);
+              reloading.current = wantsPlayback.current;
+              setBusy(wantsPlayback.current);
               return;
             }
             playbackFailed.current = true;
@@ -596,6 +733,11 @@ export function Player({
           }
         }}
       />
+      {room?.status && !busy && !error && (
+        <div role="status" className="duo-status">
+          {room.status}
+        </div>
+      )}
       {busy && !error && (
         <div className="player-center" role="status" aria-live="polite">
           <LoaderCircle className="spin" size={34} />
@@ -624,15 +766,7 @@ export function Player({
           <RadioIcon />
           <h3>Vamos tentar de novo?</h3>
           <p>{error}</p>
-          <button
-            className="button primary"
-            onClick={() => {
-              playbackFailed.current = false;
-              wantsPlayback.current = true;
-              setRecovering(false);
-              setAttempt((a) => a + 1);
-            }}
-          >
+          <button className="button primary" onClick={retry}>
             <RefreshCw size={17} /> Tentar novamente
           </button>
         </div>
@@ -672,14 +806,14 @@ export function Player({
                 <button
                   className="skip-control"
                   aria-label="Voltar 10 segundos"
-                  onClick={() => seek(position - 10)}
+                  onClick={() => skip(-10)}
                 >
                   <RotateCcw size={20} />
                 </button>
                 <button
                   className="skip-control"
                   aria-label="Avançar 10 segundos"
-                  onClick={() => seek(position + 10)}
+                  onClick={() => skip(10)}
                 >
                   <RotateCw size={20} />
                 </button>
@@ -738,6 +872,15 @@ export function Player({
                 ]}
               />
             )}
+            {!live && room && (
+              <TogetherControls
+                room={room}
+                pause={() => {
+                  if (video.current && !video.current.paused) togglePlay();
+                }}
+              />
+            )}
+            <ShareButton media={media} episode={episode} />
             <button
               aria-label={immersive ? "Sair da tela cheia" : "Tela cheia"}
               onClick={toggleFullscreen}

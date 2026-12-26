@@ -27,6 +27,7 @@ function harness({
     bufferedEnd: 327.625 + initialReserve,
     duration: 1000,
     segmentDuration,
+    download: "loading" as "loading" | "idle" | "failed" | "hls",
   };
   const controller = startPlaybackRecovery({
     snapshot: () => state,
@@ -244,7 +245,85 @@ test("healthy buffering, fully downloaded media and intentional pauses do not re
   h.controller.stop();
 });
 
-test("resuming a long pause gives downloads a grace period and limits preventive attempts", () => {
+test("a long pause with a stuck native request reopens once at the paused position before playback", () => {
+  const h = harness({ initialReserve: 9 });
+  h.state.active = false;
+  h.controller.pause();
+  h.advance(120000);
+  assert.equal(h.counts().attempts, 0);
+  h.state.active = true;
+  assert.equal(h.controller.resume(), true);
+  assert.equal(h.controller.resume(), false);
+  assert.equal(h.counts().attempts, 1);
+  assert.equal(h.state.position, 327.625);
+  assert.equal(h.refills(), 0);
+  h.state.ready = false;
+  h.advance(5000);
+  assert.equal(h.counts().attempts, 1);
+  h.state.ready = true;
+  h.advance(12000, true, 1);
+  assert.deepEqual(h.counts(), { attempts: 1, recoveries: 1, failures: 0 });
+  h.controller.stop();
+});
+
+test("short pauses, recent downloads, idle connections and complete videos keep their buffers", () => {
+  for (const scenario of [
+    "short",
+    "growing",
+    "idle",
+    "complete",
+    "offline",
+    "seeking",
+  ]) {
+    const h = harness();
+    h.state.active = false;
+    h.controller.pause();
+    h.advance(scenario === "short" ? 5000 : 120000);
+    if (scenario === "growing") {
+      h.state.bufferedEnd += 5;
+      h.advance(2000);
+    }
+    if (scenario === "idle") h.state.download = "idle";
+    if (scenario === "complete") h.state.duration = h.state.bufferedEnd;
+    if (scenario === "seeking") h.state.seeking = true;
+    h.state.active = scenario !== "offline";
+    assert.equal(h.controller.resume(), false, scenario);
+    assert.equal(h.counts().attempts, 0, scenario);
+    assert.equal(h.refills(), 0, scenario);
+    h.controller.stop();
+  }
+});
+
+test("a media error during pause waits for play and then reopens even after a short pause", () => {
+  const h = harness();
+  h.state.active = false;
+  h.controller.pause();
+  h.state.download = "failed";
+  h.state.duration = NaN;
+  h.advance(5000);
+  assert.equal(h.counts().attempts, 0);
+  h.state.active = true;
+  assert.equal(h.controller.resume(), true);
+  assert.equal(h.counts().attempts, 1);
+  h.controller.stop();
+});
+
+test("HLS can restart segment requests on resume without dropping buffered video", () => {
+  const h = harness({ initialReserve: 9 });
+  h.state.download = "hls";
+  h.state.active = false;
+  h.controller.pause();
+  h.advance(120000);
+  h.state.active = true;
+  assert.equal(h.controller.resume(), false);
+  assert.equal(h.refills(), 1);
+  h.advance(8000, true);
+  assert.equal(h.refills(), 1);
+  assert.equal(h.counts().attempts, 0);
+  h.controller.stop();
+});
+
+test("returning from inactivity alone gives downloads a grace period and limits preventive attempts", () => {
   const h = harness();
   h.state.active = false;
   h.advance(120000);

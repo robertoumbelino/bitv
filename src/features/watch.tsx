@@ -11,10 +11,12 @@ import {
   Plus,
 } from "lucide-react";
 import { useDetails, useLibrary } from "@/components/library-context";
+import { useTogether } from "@/components/use-together";
 import { Player } from "@/components/player";
 import { WatchedButton } from "@/components/watched-button";
 import { durationLabel, nextEpisode } from "@/lib/media";
 export function Watch({ id }: { id: string }) {
+  const room = useTogether();
   const { index, progress, favorites, toggleFavorite, markWatched } =
       useLibrary(),
     router = useRouter(),
@@ -72,7 +74,11 @@ export function Watch({ id }: { id: string }) {
     );
   return (
     <div className="page-container watch-page">
-      <Link className="back-link" href={`/title/${encodeURIComponent(id)}`}>
+      <Link
+        back
+        className="back-link"
+        href={`/title/${encodeURIComponent(id)}`}
+      >
         <ArrowLeft size={17} /> Voltar aos detalhes
       </Link>
       <Player
@@ -80,6 +86,7 @@ export function Watch({ id }: { id: string }) {
         media={media}
         episode={episode}
         onNext={onNext}
+        room={room}
       />
       <div className="watch-description">
         <div>

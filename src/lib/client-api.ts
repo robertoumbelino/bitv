@@ -41,7 +41,8 @@ export async function api<T>(path: string, data: unknown): Promise<T> {
           : await detectProvider(url),
     };
   } else {
-    if (!currentSource)
+    // Shared playback only validates the supplied stream and needs no catalog.
+    if (!currentSource && path !== "play")
       throw new AppError("Conecte sua biblioteca para continuar.", 401);
     switch (path) {
       case "library":

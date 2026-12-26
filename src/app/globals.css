@@ -1409,6 +1409,14 @@ img {
 .watch-page .back-link {
   margin-bottom: 21px;
 }
+.shared-watch {
+  max-width: min(1440px, max(70vw, (100dvh - 220px) * 16 / 9));
+  padding-bottom: 40px;
+  overflow-wrap: anywhere;
+}
+.shared-watch > header {
+  margin: 0 0 20px;
+}
 .player {
   aspect-ratio: 16/9;
   position: relative;
@@ -1514,6 +1522,24 @@ img {
 }
 .control-row > button:hover {
   color: var(--mint);
+}
+.share-status:not(:empty) {
+  position: absolute;
+  right: 12px;
+  bottom: 64px;
+  width: min(295px, calc(100% - 24px));
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 10px 14px;
+  background: rgba(18, 22, 25, 0.96);
+  color: #d9e1dc;
+  font-size: 12px;
+  pointer-events: none;
+}
+.share-status strong {
+  display: block;
+  color: var(--mint);
+  font-size: 13px;
 }
 .quality-select {
   width: 80px;
@@ -2623,6 +2649,12 @@ img {
     padding-top: 14px;
     width: 100%;
   }
+  .shared-watch {
+    max-width: none;
+  }
+  .shared-watch > header {
+    margin-left: 4vw;
+  }
   .watch-page > .back-link {
     margin-left: 4vw;
     margin-bottom: 15px;
@@ -2948,6 +2980,14 @@ img {
     font-size: 11px;
   }
 }
+@media (max-width: 390px) {
+  .control-row {
+    gap: 4px;
+  }
+  .control-row:has(.quality-select) .player-time > span {
+    display: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *:before,
@@ -2994,6 +3034,208 @@ img {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .skeleton-cards > div:nth-child(n + 4) {
+    display: none;
+  }
+}
+
+/* Remote focus stays visible above a sticky header and inside clipped rails. */
+html[data-remote] {
+  scroll-behavior: auto;
+  scroll-padding: 112px 0 36px;
+}
+[data-remote] .media-rail {
+  scroll-snap-type: none;
+}
+[data-remote] :is(button, a, input, .player):focus,
+[data-remote] .provider-options label:focus-within {
+  outline: 4px solid var(--mint);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px #050c09;
+}
+[data-remote] .card-image-link:focus,
+[data-remote] .episode-card > a:focus {
+  opacity: 1;
+  border-radius: 8px;
+  outline-offset: -4px;
+}
+[data-remote] .card-image-link:focus::after,
+[data-remote] .episode-card > a:focus .episode-image {
+  border: 4px solid var(--mint);
+  box-shadow: inset 0 0 0 2px #050c09;
+  z-index: 1;
+}
+[data-remote] .episode-card > a:focus .episode-play {
+  opacity: 1;
+}
+[data-remote] .media-card:focus-within .card-title,
+[data-remote] .episode-card:focus-within h3 {
+  color: var(--mint);
+  opacity: 1;
+}
+[data-remote] .app-header nav a:focus {
+  color: var(--mint);
+  outline-offset: 7px;
+  border-radius: 3px;
+}
+[data-remote] .player.is-fullscreen:focus {
+  outline: none;
+}
+@media (max-width: 640px) {
+  html[data-remote] {
+    scroll-padding: 88px 0;
+  }
+}
+@media (min-width: 851px) {
+  [data-remote] .watch-page .player:not(.is-fullscreen) {
+    width: min(100%, calc((100vh - 160px) * 16 / 9));
+    margin-inline: auto;
+  }
+}
+
+/* Assistir juntos */
+.control-row .duo-button {
+  gap: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.control-row .duo-button.connected {
+  color: var(--mint);
+}
+.duo-button.connected::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mint);
+  box-shadow: 0 0 8px #b6f3ca80;
+}
+.duo-alert,
+.duo-status {
+  position: absolute;
+  color: var(--mint);
+  background: #09110ff0;
+  border-radius: 8px;
+  font-size: 13px;
+  padding: 9px 15px;
+  pointer-events: none;
+}
+.duo-alert {
+  right: 12px;
+  bottom: 68px;
+}
+.duo-status {
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 95%;
+}
+.duo-lobby {
+  min-height: 100dvh;
+  background: radial-gradient(ellipse at 50% 0%, #173324, transparent 65%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 30px;
+  padding: 32px 0;
+}
+.duo-card::backdrop {
+  background: #030705bf;
+  backdrop-filter: blur(6px);
+}
+.duo-card {
+  margin: auto;
+  width: min(420px, calc(100vw - 32px));
+  padding: clamp(18px, 4vw, 28px);
+  color: var(--text);
+  background: #141b18;
+  border: 1px solid #32473a;
+  border-radius: 16px;
+  box-shadow: 0 24px 80px #0008;
+  text-align: left;
+  cursor: auto;
+}
+.duo-lobby .duo-card {
+  margin: 0;
+}
+.duo-card header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.duo-card header > svg,
+.duo-card .spin {
+  color: var(--mint);
+}
+.duo-card header button {
+  margin-left: auto;
+}
+.duo-card h1,
+.duo-card h2 {
+  font-size: 21px;
+  letter-spacing: -0.5px;
+}
+.duo-card p {
+  margin: 14px 0;
+  color: #b5c5bc;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.duo-card .spin {
+  display: inline;
+  vertical-align: middle;
+  margin-right: 5px;
+}
+.duo-card form {
+  border-top: 1px solid var(--border);
+  margin-top: 22px;
+  padding-top: 18px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.duo-card form p {
+  font-weight: 400;
+  font-size: 12px;
+}
+.duo-card [role="alert"] {
+  color: #ffc4b9;
+}
+.duo-card input {
+  display: block;
+  margin-top: 8px;
+  width: 100%;
+  padding: 12px;
+  background: var(--bg);
+  border: 1px solid #40514a;
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 400;
+}
+.duo-card .button {
+  width: 100%;
+  padding-inline: 10px;
+}
+.duo-card .button:disabled {
+  cursor: default;
+}
+.duo-cancel {
+  display: block;
+  margin: 18px auto 0;
+  color: #becdc4;
+  font-size: 13px;
+}
+@media (max-width: 850px) {
+  .duo-button span {
+    display: none;
+  }
+}
+@media (max-width: 430px) {
+  .control-row:has(.duo-button) {
+    gap: 4px;
+  }
+  .control-row:has(.duo-button):has(.quality-select) .player-time > span {
     display: none;
   }
 }

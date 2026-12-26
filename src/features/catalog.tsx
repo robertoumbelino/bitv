@@ -1,11 +1,13 @@
 "use client";
-import { useDeferredValue, useMemo, useState, useEffect } from "react";
+import { useDeferredValue, useMemo } from "react";
 import { Search, Film, Bookmark } from "lucide-react";
 import { useLibrary } from "@/components/library-context";
 import { CategorySelect } from "@/components/category-select";
 import { DropdownSelect } from "@/components/dropdown-select";
 import { MediaCard } from "@/components/media-card";
 import { categoryLabel, searchKey } from "@/lib/media";
+import { usePaginatedListFocus } from "@/components/use-remote-navigation";
+import { usePageState } from "@/lib/navigation";
 import type { MediaKind } from "@/types/media";
 export function Catalog({
   kind,
@@ -17,11 +19,17 @@ export function Catalog({
   favoritesOnly?: boolean;
 }) {
   const { library, preferences, favorites } = useLibrary();
-  const [query, setQuery] = useState(""),
-    [category, setCategory] = useState(""),
-    [sort, setSort] = useState("default"),
-    [limit, setLimit] = useState(48),
-    [filterKind, setFilterKind] = useState("");
+  const [view, setView] = usePageState({
+    query: "",
+    category: "",
+    sort: "default",
+    filterKind: "",
+    limit: 48,
+  });
+  const { query, category, sort, filterKind, limit } = view;
+  const filter = (update: Partial<typeof view>) =>
+    setView((current) => ({ ...current, ...update, limit: 48 }));
+  const grid = usePaginatedListFocus(limit);
   const deferred = useDeferredValue(query);
   const base = useMemo(
     () =>
@@ -54,7 +62,6 @@ export function Catalog({
       filtered.sort((a, b) => (b.rating || 0) - (a.rating || 0));
     return filtered;
   }, [base, deferred, category, sort, filterKind]);
-  useEffect(() => setLimit(48), [deferred, category, sort, filterKind]);
   const title = search
     ? "Encontre seu próximo play."
     : favoritesOnly
@@ -93,10 +100,18 @@ export function Catalog({
               search ? "Filmes, séries, canais…" : "O que você quer assistir?"
             }
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => filter({ query: e.target.value })}
           />
           {query && (
-            <button aria-label="Limpar busca" onClick={() => setQuery("")}>
+            <button
+              aria-label="Limpar busca"
+              onClick={(event) => {
+                event.currentTarget.parentElement
+                  ?.querySelector("input")
+                  ?.focus();
+                filter({ query: "" });
+              }}
+            >
               ×
             </button>
           )}
@@ -104,14 +119,14 @@ export function Catalog({
         <CategorySelect
           categories={categories}
           value={category}
-          onChange={setCategory}
+          onChange={(category) => filter({ category })}
           fullLabel={!kind}
         />
         <DropdownSelect
           className="sort-select"
           label="Ordenar conteúdo"
           value={sort}
-          onChange={setSort}
+          onChange={(sort) => filter({ sort })}
           options={[
             { value: "default", label: "Ordem da biblioteca" },
             { value: "az", label: "Título: A–Z" },
@@ -130,7 +145,7 @@ export function Catalog({
             <button
               key={value}
               className={filterKind === value ? "active" : ""}
-              onClick={() => setFilterKind(value)}
+              onClick={() => filter({ filterKind: value })}
             >
               {label}
             </button>
@@ -147,7 +162,7 @@ export function Catalog({
       </div>
       {results.length ? (
         <>
-          <div className="media-grid">
+          <div className="media-grid" ref={grid}>
             {results.slice(0, limit).map((item) => (
               <MediaCard key={item.id} item={item} />
             ))}
@@ -156,7 +171,7 @@ export function Catalog({
             <div className="load-more">
               <button
                 className="button secondary"
-                onClick={() => setLimit((n) => n + 48)}
+                onClick={() => setView({ ...view, limit: limit + 48 })}
               >
                 Carregar mais títulos
               </button>
@@ -184,9 +199,7 @@ export function Catalog({
             <button
               className="button secondary"
               onClick={() => {
-                setQuery("");
-                setCategory("");
-                setFilterKind("");
+                filter({ query: "", category: "", filterKind: "" });
               }}
             >
               Limpar filtros

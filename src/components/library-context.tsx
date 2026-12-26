@@ -461,8 +461,11 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     </Context.Provider>
   );
 }
+export function useOptionalLibrary() {
+  return useContext(Context);
+}
 export function useLibrary() {
-  const value = useContext(Context);
+  const value = useOptionalLibrary();
   if (!value) throw new Error("LibraryProvider is required");
   return value;
 }

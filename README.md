@@ -17,7 +17,7 @@ Player pessoal de filmes, séries e TV ao vivo, feito com Next.js, React e TypeS
 
 O Bitv não fornece conteúdo, playlists ou contas. O preset Core Play contém apenas o endereço público do provedor, sem credenciais. A marca e a logo desse provedor pertencem aos seus respectivos titulares.
 
-O Core Play salva a identificação do provedor, usuário e senha; a URL de conexão é montada pelo app com o host atual (`http://aze11.com`). Configurações antigas do preset, salvas como URL completa em `cdc22.com` ou `aze11.com`, são convertidas automaticamente ao abrir a versão atualizada. Playlists personalizadas continuam guardando a URL completa.
+O Core Play salva a identificação do provedor, usuário e senha; a URL de conexão é montada pelo app com o host atual (`http://dde11.com`). Configurações antigas do preset, salvas como URL completa em `cdc22.com` ou `aze11.com`, são convertidas automaticamente ao abrir a versão atualizada. Playlists personalizadas continuam guardando a URL completa.
 
 Para uma próxima troca de host, altere `CORE_PLAY_HOST` em `src/lib/connection.ts` e publique a nova versão. O cache registra a origem usada para gerar seus links e migra reprodução, episódios e EPG na reabertura, preservando os identificadores, favoritos, progresso e marcações de visto. A conta não precisa ser cadastrada novamente. Abas já abertas precisam ser recarregadas para receber a nova versão; não há consulta remota de configuração de hosts.
 
@@ -49,6 +49,22 @@ npm run deploy
 O build usa `output: 'export'` do Next.js. O script de pós-build cria `out/200.html`, permitindo que o Surge abra e recarregue URLs como `/title/movie%3A123` e `/watch/series%3A456?episode=ep%3A1`. A navegação acontece no navegador pela History API.
 
 A publicação usa explicitamente **HTTP**, pois o preset atual consulta um provedor HTTP. Hospedar a página em HTTPS não torna os endereços do provedor seguros: o navegador pode bloquear essas chamadas como conteúdo misto. HTTP não criptografa a conexão. O acesso direto também depende de o provedor permitir CORS, inclusive nos recursos HLS.
+
+## Compartilhar uma transmissão
+
+No player, clique em **Compartilhar transmissão**, ao lado de tela cheia, e envie o link copiado. Quem abrir o link pode assistir ao filme, episódio selecionado ou canal sem conectar uma playlist. A página compartilhada não lê nem altera a biblioteca local.
+
+O link leva o endereço da transmissão no trecho depois de `#share=`. Esse trecho não vai na requisição ao site do Bitv. **Qualquer pessoa com o link pode recuperar os dados de acesso que o provedor inclui no endereço**, inclusive usuário e senha no Core Play. Envie apenas a pessoas de confiança. O Bitv não consegue restringir o uso dessas credenciais a um único vídeo nem revogar o link. A reprodução depende da validade do endereço e dos limites de conexão do provedor.
+
+## Assistir juntos
+
+Em um filme ou episódio, clique em **Assistir juntos** e depois em **Copiar convite**. Mantenha a aba aberta. A outra pessoa abre o link, aceita e envia o código de resposta de volta. Cole esse código no player e clique em **Conectar**. Quando aparecer **Assistindo juntos**, dê play em qualquer um dos dois navegadores.
+
+Os dois podem pausar, retomar, mudar a posição e passar ao próximo episódio. Se um vídeo parar para carregar, o outro espera. O Bitv usa a posição do anfitrião como referência para corrigir diferenças. Volume e tela cheia são individuais. Clique em **Assistindo juntos → Encerrar sessão** para sair. Recarregar a página também encerra a conexão.
+
+O convite contém dados de conexão WebRTC e pode expor o IP. A descoberta de endereços usa o STUN público do Google. O Bitv não usa servidor de sinalização nem retransmissão. Algumas redes bloqueiam a conexão direta. Links gerados em localhost só funcionam no próprio computador.
+
+Cada navegador reproduz o vídeo diretamente do provedor, o que exige duas reproduções simultâneas. Depois de conectar, o convidado recebe o endereço do vídeo atual pelo canal de dados WebRTC. Esse endereço pode conter credenciais reutilizáveis mesmo depois de encerrar a sessão. Aceite apenas respostas de pessoas de confiança.
 
 ## Dados e privacidade
 

@@ -78,7 +78,11 @@ test("direct player preserves signed stream parameters and does not call a backe
   ])
     assert.throws(() => validateUrl(bad));
   setSource("");
-  await assert.rejects(() => api("play", { url }), /Conecte sua biblioteca/);
+  assert.deepEqual(await api("play", { url }), { url, hls: true });
+  await assert.rejects(
+    () => api("library", { kind: "movie" }),
+    /Conecte sua biblioteca/,
+  );
 });
 test("network and HTTP errors do not disclose authenticated URLs", async (t) => {
   t.mock.method(globalThis, "fetch", async () => {

@@ -1,6 +1,5 @@
 "use client";
-import Link from "@/lib/navigation";
-import { useState } from "react";
+import Link, { usePageState } from "@/lib/navigation";
 import { ArrowLeft, Check, Play, Plus, LoaderCircle } from "lucide-react";
 import { useDetails, useLibrary } from "@/components/library-context";
 import { Artwork } from "@/components/artwork";
@@ -12,7 +11,7 @@ export function Detail({ id }: { id: string }) {
   const { index, favorites, toggleFavorite, progress, library, preferences } =
     useLibrary();
   const { media, loading, error } = useDetails(index.get(id));
-  const [season, setSeason] = useState<number>();
+  const [season, setSeason] = usePageState<number | undefined>(undefined);
   if (!media)
     return (
       <div className="empty-state">
@@ -52,6 +51,7 @@ export function Detail({ id }: { id: string }) {
         <div className="detail-content">
           <Link
             href={media.kind === "series" ? "/series" : "/movies"}
+            back
             className="back-link"
           >
             <ArrowLeft size={18} />{" "}

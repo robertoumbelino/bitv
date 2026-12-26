@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { LibraryProvider } from "@/components/library-context";
 import "./globals.css";
 export const metadata: Metadata = {
   metadataBase: new URL("http://bitv.surge.sh"),
@@ -45,9 +44,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="pt-BR" data-scroll-behavior="smooth">
-      <body>
-        <LibraryProvider>{children}</LibraryProvider>
-      </body>
+      <body>{children}</body>
     </html>
   );
 }
