@@ -1,26 +1,45 @@
 import { encodeCode, parseCode } from "./together-code";
 
-// One complete SDP per side. No signaling server or relay. STUN discovers
-// public addresses, and never receives a playlist, a video or player commands.
-function gather(peer: RTCPeerConnection) {
-  if (peer.iceGatheringState === "complete") return Promise.resolve();
+function hasMappedAddress(sdp = "") {
+  return /^a=candidate:.* typ (srflx|relay)\b/m.test(sdp);
+}
+
+// With manual signaling there is no way to send late candidates once the
+// code has been copied. Don't settle for local addresses while STUN is slow.
+export function gather(peer: RTCPeerConnection, signal: AbortSignal) {
   return new Promise<void>((resolve) => {
-    const timer = setTimeout(finish, 4500);
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    const deadline = setTimeout(finish, 12000);
     function finish() {
-      clearTimeout(timer);
+      clearTimeout(deadline);
+      clearTimeout(settle);
+      signal.removeEventListener("abort", finish);
       peer.onicegatheringstatechange = null;
+      peer.onicecandidate = null;
       resolve();
     }
-    peer.onicegatheringstatechange = () => {
-      if (peer.iceGatheringState === "complete") finish();
-    };
+    function check() {
+      if (signal.aborted || peer.iceGatheringState === "complete")
+        return finish();
+      // Allow other interfaces to finish without waiting for a blocked one.
+      if (hasMappedAddress(peer.localDescription?.sdp)) {
+        clearTimeout(settle);
+        settle = setTimeout(finish, 1200);
+      }
+    }
+    signal.addEventListener("abort", finish);
+    peer.onicegatheringstatechange = check;
+    peer.onicecandidate = check;
+    check();
   });
 }
+
+type Failure = "no-mapping" | "unreachable" | "channel";
 
 export function createPeer(
   invitation: string | undefined,
   connected: (channel: RTCDataChannel) => void,
-  disconnected: () => void,
+  disconnected: (reason: Failure) => void,
 ) {
   const offer = invitation === undefined ? null : parseCode(invitation);
   const id =
@@ -29,13 +48,19 @@ export function createPeer(
       b.toString(16).padStart(2, "0"),
     ).join("");
   const peer = new RTCPeerConnection({
-    iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun.cloudflare.com:3478" },
+    ],
   });
   const channel = peer.createDataChannel("bitv", { negotiated: true, id: 0 });
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let closed = false;
+  const controller = new AbortController();
+  let mapped = hasMappedAddress(offer?.sdp);
+  let reachedPeer = false;
   function close() {
-    closed = true;
+    if (controller.signal.aborted) return;
+    controller.abort();
     clearTimeout(timer);
     channel.onmessage =
       channel.onopen =
@@ -43,26 +68,34 @@ export function createPeer(
       channel.onerror =
         null;
     peer.onconnectionstatechange = null;
+    peer.oniceconnectionstatechange = null;
     channel.close();
     peer.close();
   }
   function fail() {
-    if (closed) return;
+    if (controller.signal.aborted) return;
     close();
-    disconnected();
+    disconnected(
+      reachedPeer ? "channel" : mapped ? "unreachable" : "no-mapping",
+    );
   }
   channel.onopen = () => {
     clearTimeout(timer);
     connected(channel);
   };
   channel.onclose = channel.onerror = fail;
+  peer.oniceconnectionstatechange = () => {
+    if (["connected", "completed"].includes(peer.iceConnectionState))
+      reachedPeer = true;
+  };
   peer.onconnectionstatechange = () => {
     if (peer.connectionState === "failed") fail();
     if (peer.connectionState === "disconnected") {
       clearTimeout(timer);
       timer = setTimeout(fail, 10000);
     }
-    if (peer.connectionState === "connected") clearTimeout(timer);
+    if (peer.connectionState === "connected" && channel.readyState === "open")
+      clearTimeout(timer);
   };
   return {
     close,
@@ -72,18 +105,22 @@ export function createPeer(
       await peer.setLocalDescription(
         offer ? await peer.createAnswer() : await peer.createOffer(),
       );
-      await gather(peer);
+      await gather(peer, controller.signal);
+      controller.signal.throwIfAborted();
       const sdp = peer.localDescription?.sdp;
       if (!sdp?.includes("a=candidate:"))
         throw new Error("Sem endereço disponível.");
+      mapped ||= hasMappedAddress(sdp);
       return encodeCode(id, sdp, invitation?.includes("."));
     },
     async accept(code: string) {
       const answer = parseCode(code);
-      if (offer || id !== answer.id)
+      if (offer || id !== answer.id || !answer.sdp.includes("a=candidate:"))
         throw new Error("Código de outro convite.");
       await peer.setRemoteDescription({ type: "answer", sdp: answer.sdp });
-      if (channel.readyState !== "open") timer = setTimeout(fail, 25000);
+      mapped ||= hasMappedAddress(answer.sdp);
+      if (!controller.signal.aborted && channel.readyState !== "open")
+        timer = setTimeout(fail, 45000);
     },
   };
 }

@@ -64,7 +64,9 @@ Os dois podem pausar, retomar, mudar a posição e passar ao próximo episódio.
 
 O convite divide o código em blocos de até 96 caracteres para que o celular reconheça o link inteiro. Se o celular cortar o link, abra [bitv.surge.sh/j](http://bitv.surge.sh/j) e cole o convite inteiro. O trecho depois de `/j#` contém dados temporários de conexão WebRTC, que podem incluir seu IP. Esse trecho fica fora da requisição ao site. O convite não contém a senha da lista nem o endereço do vídeo.
 
-A descoberta de endereços usa o STUN público do Google. O Bitv não usa servidor de sinalização nem retransmissão. Algumas redes bloqueiam a conexão direta. Links gerados em localhost só funcionam no próprio computador.
+A descoberta de endereços usa os serviços STUN públicos do Google e da Cloudflare. Eles recebem dados de rede, como IP e porta, sem o vídeo, a lista ou os comandos de reprodução. O Bitv aguarda até 12 segundos por endereços antes de gerar cada código. Depois de enviar a resposta, volte ao Bitv e mantenha as duas telas ativas.
+
+A conexão pode funcionar em redes diferentes. O Bitv não usa servidor de sinalização nem retransmissão. Se a rede bloquear a comunicação direta, inclusive entre aparelhos no mesmo Wi-Fi, tente outra rede e gere um convite novo. Links gerados em localhost só funcionam no próprio computador.
 
 Cada navegador reproduz o vídeo diretamente do provedor, o que exige duas reproduções simultâneas. Depois de conectar, o convidado recebe o endereço do vídeo atual pelo canal de dados WebRTC. Esse endereço pode conter credenciais reutilizáveis mesmo depois de encerrar a sessão. Aceite apenas respostas de pessoas de confiança.
 

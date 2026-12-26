@@ -97,8 +97,8 @@ export function SharedWatch({
           {room.phase === "ready" && (
             <>
               <p>
-                Envie o código para quem te convidou e deixe esta aba aberta. O
-                vídeo vai aparecer aqui quando a pessoa conectar.
+                Envie o código para quem te convidou. Volte a esta aba e deixe
+                a tela ligada até o vídeo aparecer.
               </p>
               <CopyCode label="Copiar código de resposta" value={room.code} />
               <p role="status">

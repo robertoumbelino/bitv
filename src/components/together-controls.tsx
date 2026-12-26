@@ -159,7 +159,8 @@ export function TogetherControls({
             )}
             {room.phase === "connecting" && (
               <p>
-                <LoaderCircle className="spin" size={16} /> Conectando…
+                <LoaderCircle className="spin" size={16} /> Conectando… Deixem
+                o Bitv aberto nas duas telas.
               </p>
             )}
             {room.error && <p role="alert">{room.error}</p>}

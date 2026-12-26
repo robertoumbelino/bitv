@@ -10,6 +10,15 @@ type Sync = ReturnType<typeof startSync>;
 type Phase =
   "idle" | "creating" | "ready" | "connecting" | "connected" | "ended";
 
+const connectionErrors = {
+  "no-mapping":
+    "Os aparelhos não se encontraram e a busca por endereços externos não retornou resultados. Tentem outra rede e criem um novo convite.",
+  unreachable:
+    "Os aparelhos não conseguiram se alcançar. Deixem o Bitv aberto nas duas telas e tentem um novo convite. Se persistir, troquem de rede.",
+  channel:
+    "Os aparelhos se encontraram, mas o canal de sincronização não abriu. Criem outro convite com as duas telas ativas.",
+};
+
 export function useTogether(invitation?: string) {
   const guest = invitation !== undefined;
   const [phase, setPhase] = useState<Phase>("idle");
@@ -65,12 +74,15 @@ export function useTogether(invitation?: string) {
           setPhase("connected");
           setError("");
         },
-        () =>
+        (reason) => {
+          const current = active.current;
+          if (!current || current.peer !== peer) return;
           end(
-            active.current?.sync
+            current.sync
               ? "A sessão terminou. Para assistir juntos de novo, criem outro convite."
-              : "Não foi possível conectar os dois navegadores. Confira a rede e tente com um novo convite.",
-          ),
+              : connectionErrors[reason],
+          );
+        },
       );
       active.current = { peer };
       const description = await peer.prepare();
