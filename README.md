@@ -62,7 +62,7 @@ Em um filme ou episódio, clique em **Assistir juntos** e depois em **Copiar con
 
 Os dois podem pausar, retomar, mudar a posição e passar ao próximo episódio. Se um vídeo parar para carregar, o outro espera. O Bitv usa a posição do anfitrião como referência para corrigir diferenças. Volume e tela cheia são individuais. Clique em **Assistindo juntos → Encerrar sessão** para sair. Recarregar a página também encerra a conexão.
 
-O convite usa `/j/` seguido de letras e números. Se o celular cortar o link, abra [bitv.surge.sh/j](http://bitv.surge.sh/j) e cole o convite inteiro. O link contém dados temporários de conexão WebRTC, incluindo possíveis endereços IP, que podem ficar nos registros da hospedagem. Ele não contém a senha da lista nem o endereço do vídeo.
+O convite divide o código em blocos de até 96 caracteres para que o celular reconheça o link inteiro. Se o celular cortar o link, abra [bitv.surge.sh/j](http://bitv.surge.sh/j) e cole o convite inteiro. O trecho depois de `/j#` contém dados temporários de conexão WebRTC, que podem incluir seu IP. Esse trecho fica fora da requisição ao site. O convite não contém a senha da lista nem o endereço do vídeo.
 
 A descoberta de endereços usa o STUN público do Google. O Bitv não usa servidor de sinalização nem retransmissão. Algumas redes bloqueiam a conexão direta. Links gerados em localhost só funcionam no próprio computador.
 

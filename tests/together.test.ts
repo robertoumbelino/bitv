@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import {
   encodeCode,
@@ -253,14 +254,53 @@ test("mobile invitations and answers use one compact alphanumeric token and reta
     );
   }
 });
-test("mobile invite links keep the entire code in the path without a hash", () => {
+test(
+  "Apple detects the full invite as one clickable link",
+  {
+    skip: process.platform !== "darwin",
+  },
+  () => {
+    const code = encodeCode(invitationId, exampleSdp);
+    const links = [code, code.repeat(4)].map((value) =>
+      invitationUrl("http://bitv.surge.sh", value),
+    );
+    const detected = execFileSync(
+      "swift",
+      [
+        "-e",
+        `
+    import Foundation
+    let detector = try NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+    for link in CommandLine.arguments.dropFirst() {
+      let range = NSRange(link.startIndex..., in: link)
+      print(detector.firstMatch(in: link, range: range)?.url?.absoluteString ?? "")
+    }
+    `,
+        ...links,
+      ],
+      { encoding: "utf8" },
+    );
+    assert.deepEqual(detected.trim().split("\n"), links);
+  },
+);
+test("invites use short groups and keep connection details out of the HTTP request", () => {
   const code = encodeCode(invitationId, exampleSdp);
   const link = invitationUrl("http://bitv.surge.sh", code);
-  assert.match(link, /^http:\/\/bitv\.surge\.sh\/j\/[A-Za-z0-9]+$/);
   const url = new URL(link);
-  assert.equal(invitationFromRoute(url.pathname, url.hash), code);
+  assert.equal(url.pathname + url.search, "/j");
+  assert.match(url.hash, /^#(?:[A-Za-z0-9]{96}-)+[A-Za-z0-9]{1,96}$/);
+  assert.equal(
+    readInvitation(invitationFromRoute(url.pathname, url.hash)!),
+    code,
+  );
   assert.equal(readInvitation(link), code);
-  assert.equal(readInvitation(link + "/?source=chat"), code);
+  assert.equal(
+    readInvitation("http://bitv.surge.sh/j/" + code + "/?source=chat"),
+    code,
+  );
+  assert.equal(readInvitation("http://bitv.surge.sh/j#" + code), code);
+  assert.equal(readInvitation(link.split("-")[0]), null);
+  assert.equal(readInvitation(link.slice(0, -1)), null);
   assert.equal(
     readInvitation(link.slice(0, 70) + "\n" + link.slice(70) + "."),
     code,

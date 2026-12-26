@@ -43,7 +43,7 @@ export function encodeCode(id: string, sdp: string, legacy = false) {
   const bytes = strToU8(id + sdp);
   if (bytes.length > limit) throw new Error("Código muito longo.");
   const compressed = deflateSync(bytes, { dictionary });
-  // Escape the three reserved characters so chat apps see one alphanumeric word.
+  // Keep V1 alphanumeric so link separators are unambiguous.
   const body = btoa(String.fromCharCode(...compressed))
     .replace(/=+$/, "")
     .replaceAll("Z", "ZZ")
@@ -102,6 +102,8 @@ export function readInvitation(value: string) {
       const url = new URL(input, "http://localhost/j");
       code = invitationFromRoute(url.pathname, url.hash) ?? "";
     }
+    // Older base64url invitations can contain meaningful hyphens.
+    if (code.startsWith("V1")) code = code.replaceAll("-", "");
     const { sdp } = parseCode(code);
     return sdp.includes("a=candidate:") ? code : null;
   } catch {
