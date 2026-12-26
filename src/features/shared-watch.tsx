@@ -4,14 +4,67 @@ import { Player } from "@/components/player";
 import { Users, LoaderCircle } from "lucide-react";
 import { useTogether } from "@/components/use-together";
 import { CopyCode } from "@/components/together-controls";
-import { invitePrefix } from "@/lib/together-peer";
+import { useMemo, useState } from "react";
+import { readInvitation } from "@/lib/together-code";
+import { useRouter } from "@/lib/navigation";
 import { readShare } from "@/lib/share";
 
-export function SharedWatch({ hash }: { hash: string }) {
-  const room = useTogether(
-    hash.startsWith(invitePrefix) ? hash.slice(invitePrefix.length) : undefined,
+function PasteInvitation() {
+  const router = useRouter();
+  const [invalid, setInvalid] = useState(false);
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const text = String(
+          new FormData(event.currentTarget).get("invitation"),
+        );
+        const code = readInvitation(text);
+        if (!code) return setInvalid(true);
+        router.replace("/j#" + code);
+      }}
+    >
+      <label htmlFor="join-link">Convite incompleto</label>
+      <p>
+        O celular abriu só uma parte do link. Copie o convite inteiro da
+        mensagem e cole aqui.
+      </p>
+      <input
+        name="invitation"
+        id="join-link"
+        placeholder="Cole o convite completo"
+        autoComplete="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        maxLength={32500}
+        required
+        onChange={() => setInvalid(false)}
+      />
+      {invalid && (
+        <p role="alert">
+          Ainda falta parte do convite. Peça para enviarem o link de novo.
+        </p>
+      )}
+      <button className="button primary" style={{ marginTop: 16 }}>
+        Continuar
+      </button>
+    </form>
   );
-  if (room.guest && !room.item)
+}
+
+export function SharedWatch({
+  hash,
+  joining,
+}: {
+  hash: string;
+  joining: boolean;
+}) {
+  const invitation = useMemo(
+    () => (joining ? readInvitation(hash) : undefined),
+    [joining, hash],
+  );
+  const room = useTogether(invitation ?? undefined);
+  if (joining && !room.item)
     return (
       <main className="duo-lobby">
         <Brand />
@@ -20,20 +73,24 @@ export function SharedWatch({ hash }: { hash: string }) {
             <Users size={22} />
             <h1>Assistir juntos</h1>
           </header>
-          {room.phase === "idle" && (
-            <>
-              <p>
-                Você recebeu um convite para assistir em dupla. Os dois vão
-                poder controlar a reprodução.
-              </p>
-              <p>
-                A conexão é direta e pode revelar seu endereço IP. Entre só se
-                conhecer quem enviou o convite.
-              </p>
-              <button className="button primary" onClick={room.begin}>
-                Aceitar convite
-              </button>
-            </>
+          {!invitation ? (
+            <PasteInvitation />
+          ) : (
+            room.phase === "idle" && (
+              <>
+                <p>
+                  Você recebeu um convite para assistir em dupla. Os dois vão
+                  poder controlar a reprodução.
+                </p>
+                <p>
+                  A conexão é direta e pode revelar seu endereço IP. Entre só se
+                  conhecer quem enviou o convite.
+                </p>
+                <button className="button primary" onClick={room.begin}>
+                  Aceitar convite
+                </button>
+              </>
+            )
           )}
           {room.phase === "creating" && (
             <p>

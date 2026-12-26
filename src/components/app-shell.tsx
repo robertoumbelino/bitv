@@ -20,7 +20,6 @@ import {
   useRemotePageFocus,
 } from "./use-remote-navigation";
 import { Brand } from "./brand";
-import { invitePrefix } from "@/lib/together-peer";
 import { sharePrefix } from "@/lib/share";
 import { LibraryProvider, useLibrary } from "./library-context";
 import { Onboarding } from "@/features/onboarding";
@@ -50,9 +49,12 @@ const nav = [
 export function AppShell() {
   useRemoteNavigation();
   const hash = useHash();
+  const path = usePathname();
   if (hash === null) return <div className="app-loading">Carregando Bitv…</div>;
-  if (hash.startsWith(sharePrefix) || hash.startsWith(invitePrefix))
-    return <SharedWatch key={hash} hash={hash} />;
+  const joining =
+    path === "/j" || path === "/j/" || hash.startsWith("#together=");
+  if (hash.startsWith(sharePrefix) || joining)
+    return <SharedWatch key={hash} hash={hash} joining={joining} />;
   return (
     <LibraryProvider>
       <LibraryShell />

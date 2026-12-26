@@ -1,29 +1,7 @@
+import { encodeCode, parseCode } from "./together-code";
+
 // One complete SDP per side. No signaling server or relay. STUN discovers
 // public addresses, and never receives a playlist, a video or player commands.
-export const invitePrefix = "#together=";
-
-function encode(id: string, sdp: string) {
-  return (
-    id +
-    "." +
-    btoa(sdp).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")
-  );
-}
-
-export function parseCode(code: string) {
-  if (code.length > 32000) throw new Error("Código muito longo.");
-  const parts = /^([a-f0-9]{24})\.([A-Za-z0-9_-]+)$/.exec(code.trim());
-  if (!parts) throw new Error("Código inválido.");
-  const sdp = atob(parts[2].replaceAll("-", "+").replaceAll("_", "/"));
-  if (
-    !sdp.startsWith("v=0") ||
-    !/^m=application /m.test(sdp) ||
-    /^m=(?!application )/m.test(sdp)
-  )
-    throw new Error("Convite inválido.");
-  return { id: parts[1], sdp };
-}
-
 function gather(peer: RTCPeerConnection) {
   if (peer.iceGatheringState === "complete") return Promise.resolve();
   return new Promise<void>((resolve) => {
@@ -98,7 +76,7 @@ export function createPeer(
       const sdp = peer.localDescription?.sdp;
       if (!sdp?.includes("a=candidate:"))
         throw new Error("Sem endereço disponível.");
-      return encode(id, sdp);
+      return encodeCode(id, sdp, invitation?.includes("."));
     },
     async accept(code: string) {
       const answer = parseCode(code);

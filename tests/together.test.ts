@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseCode } from "../src/lib/together-peer";
+import {
+  encodeCode,
+  parseCode,
+  readInvitation,
+} from "../src/lib/together-code";
 import { startSync, type SharedItem } from "../src/lib/together-sync";
 import { shareUrl } from "../src/lib/share";
 
@@ -197,4 +201,71 @@ test("invitation codes only accept WebRTC data channels", () => {
     "a".repeat(33000),
   ])
     assert.throws(() => parseCode(invalid));
+});
+
+const invitationId = "1234567890abcdef0123cdef";
+const exampleSdp = [
+  "v=0",
+  "o=- 170284818184452730 2 IN IP4 127.0.0.1",
+  "s=-",
+  "t=0 0",
+  "a=group:BUNDLE 0",
+  "a=extmap-allow-mixed",
+  "a=msid-semantic: WMS",
+  "m=application 51000 UDP/DTLS/SCTP webrtc-datachannel",
+  "c=IN IP4 192.0.2.5",
+  "a=candidate:12345278 1 udp 2113937151 client.local 51000 typ host generation 0 network-cost 999",
+  "a=candidate:23456789 1 udp 1677729535 192.0.2.5 51000 typ srflx raddr 0.0.0.0 rport 0 generation 0 network-cost 999",
+  "a=ice-ufrag:iJk9",
+  "a=ice-pwd:FAKEcredential+ZZ/987654",
+  "a=ice-options:trickle",
+  "a=fingerprint:sha-256 " +
+    Array.from({ length: 32 }, (_, i) =>
+      (i * 7).toString(16).padStart(2, "0"),
+    ).join(":"),
+  "a=setup:actpass",
+  "a=mid:0",
+  "a=sctp-port:5000",
+  "a=max-message-size:262144",
+  "a=x-extra:optional SDP attribute",
+  "",
+].join("\r\n");
+
+test("mobile invitations and answers use one compact alphanumeric token and retain every SDP line", () => {
+  for (const sdp of [exampleSdp, exampleSdp.replace("actpass", "active")]) {
+    const code = encodeCode(invitationId, sdp);
+    const old = encodeCode(invitationId, sdp, true);
+    assert.match(code, /^[A-Za-z0-9]+$/);
+    assert.ok(code.length < old.length / 2);
+    assert.deepEqual(parseCode(code), { id: invitationId, sdp });
+    assert.deepEqual(parseCode(old), parseCode(code));
+    assert.equal(readInvitation("http://bitv.surge.sh/#together=" + old), old);
+    assert.equal(
+      readInvitation(
+        "http://bitv.surge.sh/j#" +
+          code.slice(0, 75) +
+          " \n\u200B" +
+          code.slice(75) +
+          ".",
+      ),
+      code,
+    );
+  }
+});
+test("truncated invitations fall back to manual paste instead of attempting a connection", () => {
+  const code = encodeCode(invitationId, exampleSdp);
+  for (const input of [
+    "",
+    "http://bitv.surge.sh/j",
+    "#",
+    code.slice(0, 30),
+    code.slice(0, -1),
+    code + "extra",
+    code.replace("V1", "V2"),
+  ]) {
+    assert.equal(readInvitation(input), null);
+  }
+  assert.throws(() =>
+    parseCode(encodeCode(invitationId, exampleSdp + "m=audio 9 RTP/AVP 0\r\n")),
+  );
 });

@@ -137,6 +137,7 @@ export function TogetherControls({
                   <label htmlFor="duo-answer">Código de resposta</label>
                   <input
                     id="duo-answer"
+                    autoCapitalize="off"
                     autoComplete="off"
                     spellCheck={false}
                     placeholder="Cole o código que recebeu"
