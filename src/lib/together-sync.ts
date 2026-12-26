@@ -39,8 +39,9 @@ type Message =
       waiting: boolean;
       seekId?: number;
       supportsGuestClock?: boolean;
+      commandId?: number;
     }
-  | { type: "command"; action: Command; position: number }
+  | { type: "command"; action: Command; position: number; commandId?: number }
   | {
       type: "buffer";
       waiting: boolean;
@@ -90,6 +91,7 @@ export function startSync(
   let pendingMedia: Extract<Message, { type: "media" }> | undefined;
   let checkProgress: (() => void) | undefined;
   let seekId = 0;
+  let commandId = 0;
   let appliedSeek: number | undefined;
   let driftSamples = 0;
   let lastCorrection = -Infinity;
@@ -97,6 +99,7 @@ export function startSync(
   let starting: Promise<void> | undefined;
   let access: PlaybackAccess = "ready";
   let authorized = false;
+  let pendingSource: string | undefined;
   let preparationTimer: ReturnType<typeof setTimeout> | undefined;
 
   function reportBuffer() {
@@ -114,11 +117,34 @@ export function startSync(
     onAccess(value);
   }
 
-  // The invitation predates the video. Use the actual element, synchronously
-  // inside the guest's tap, and keep it paused until a shared play is requested.
+  // Load the native source once, inside the tap. Calling play() even
+  // briefly here would start audio and engage the stall recovery logic.
+  function deferNativeSource(url: string) {
+    if (access !== "required") return false;
+    pendingSource = url;
+    return true;
+  }
+
   async function authorize() {
     const v = video;
-    if (!v || (access !== "required" && access !== "retry")) return;
+    if (!v) return;
+    if (access === "required") {
+      authorized = true;
+      if (pendingSource || canPreloadMore(v)) {
+        setAccess("preparing");
+        reportBuffer();
+        preparationTimer = setTimeout(finishPreparation, 3000);
+        if (pendingSource) {
+          v.src = pendingSource;
+          pendingSource = undefined;
+          v.load();
+        }
+      } else finishPreparation();
+      return;
+    }
+
+    // Only a real play request blocked by the browser needs another tap.
+    if (access !== "retry" || !playing) return;
     setAccess("starting");
     const request = v.play();
     starting = request;
@@ -134,15 +160,6 @@ export function startSync(
     }
     if (video !== v || starting !== request) return;
     starting = undefined;
-    const firstApproval = !authorized;
-    authorized = true;
-    if (!playing) v.pause();
-    if (firstApproval && !playing && canPreloadMore(v)) {
-      setAccess("preparing");
-      reportBuffer();
-      preparationTimer = setTimeout(finishPreparation, 3000);
-      return;
-    }
     finishPreparation();
   }
 
@@ -167,10 +184,11 @@ export function startSync(
     send({
       type: "state",
       position: video.currentTime,
-      playing,
+      playing: playing && !pendingMedia,
       waiting,
       seekId,
       supportsGuestClock: true,
+      commandId,
     });
   }
   function apply() {
@@ -245,11 +263,18 @@ export function startSync(
       if (playing && video.ended) seek(0);
     }
     apply();
-    if (guest) send({ type: "command", action, position });
-    else publish();
+    if (guest) {
+      if (action !== "seek") commandId++;
+      send({ type: "command", action, position, commandId });
+    } else publish();
   }
 
   function follow(state: Extract<Message, { type: "state" }>) {
+    if (!state.playing && (access === "retry" || access === "starting")) {
+      starting = undefined;
+      setAccess("ready");
+      reportBuffer();
+    }
     lastState = state;
     if (!video) return;
     if (video.readyState < 1) {
@@ -406,6 +431,7 @@ export function startSync(
       if (!item || item.media.kind === "channel") return;
       unbind?.();
       sequence = m.sequence;
+      commandId = 0;
       lastState = undefined;
       appliedSeek = undefined;
       needsTap = false;
@@ -416,6 +442,9 @@ export function startSync(
     if (guest) {
       if (
         m.type === "state" &&
+        // Ignore snapshots sent before the host received a local play
+        // or pause. Older hosts omit the acknowledgement.
+        (m.commandId === undefined || m.commandId >= commandId) &&
         validPosition(m.position) &&
         typeof m.playing === "boolean" &&
         typeof m.waiting === "boolean" &&
@@ -433,6 +462,8 @@ export function startSync(
         if (m.sample) receiveSample(video, m.sample);
       }
       if (m.type === "buffer" && typeof m.waiting === "boolean") {
+        // An already playing host must not auto-resume after mobile consent.
+        if (pendingMedia && m.approval && sequence === 1) playing = false;
         pendingMedia = undefined;
         setAccess(
           m.preparing === true
@@ -445,8 +476,14 @@ export function startSync(
         apply();
         publish();
       }
-      if (m.type === "command" && ["play", "pause", "seek"].includes(m.action))
+      if (
+        m.type === "command" &&
+        ["play", "pause", "seek"].includes(m.action)
+      ) {
+        if (m.commandId !== undefined && Number.isSafeInteger(m.commandId))
+          commandId = m.commandId;
         command(m.action, m.position);
+      }
       if (m.type === "next") {
         const advance = next;
         next = undefined;
@@ -474,6 +511,7 @@ export function startSync(
     guest,
     mobileGuest,
     authorize,
+    deferNativeSource,
     playbackInfo() {
       const info = guest && video ? sample(video) : remoteSample;
       if (!info) return "";
@@ -657,6 +695,7 @@ export function startSync(
       v.addEventListener("ended", ended);
       if (!guest) {
         sequence++;
+        commandId = 0;
         playing = !v.paused || sequence > 1;
         peerWaiting = true;
         pendingMedia = { type: "media", hash, hasNext: !!onNext };
@@ -671,6 +710,7 @@ export function startSync(
       const detach = () => {
         if (video !== v) return;
         checkProgress = undefined;
+        pendingSource = undefined;
         pendingMedia = undefined;
         starting = undefined;
         clearWait();

@@ -834,7 +834,7 @@ test("a stalled phone must advance before releasing the PC, even after reload an
   }
 });
 
-test("mobile approval uses the actual player, waits for success and unlocks controls on both sides", async (t) => {
+test("mobile approval never starts playback, even when the PC was already playing", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const { a, b, flush } = link();
   const pc = new TestVideo(),
@@ -861,6 +861,10 @@ test("mobile approval uses the actual player, waits for success and unlocks cont
     (value) => phoneAccess.push(value),
   );
   try {
+    pc.paused = false;
+    pc.currentTime = 25;
+    const pcPlays = t.mock.method(pc, "play");
+    const phonePlays = t.mock.method(phone, "play");
     host.attach(pc.element(), mediaHash);
     flush();
     guest.attach(phone.element(), "");
@@ -869,31 +873,17 @@ test("mobile approval uses the actual player, waits for success and unlocks cont
     host.command("play", 0);
     flush();
     assert.ok(pc.paused && phone.paused);
-    let grant!: () => void;
-    phone.play = () =>
-      new Promise<void>((resolve) => {
-        phone.paused = false;
-        grant = resolve;
-      });
-    const activation = guest.authorize();
-    assert.equal(phone.paused, false, "play is called in the tap handler");
-    phone.dispatchEvent(new Event("playing"));
-    t.mock.timers.tick(3000);
+    await guest.authorize();
     flush();
-    assert.equal(
-      phone.paused,
-      false,
-      "periodic state must not abort activation",
-    );
-    assert.equal(pcAccess.at(-1), "waiting");
-    grant();
-    await activation;
+    t.mock.timers.tick(5000);
     flush();
-    assert.ok(pc.paused && phone.paused);
+    assert.equal(pcPlays.mock.callCount(), 0);
+    assert.equal(phonePlays.mock.callCount(), 0);
+    assert.equal(pc.currentTime, 25);
+    assert.equal(phone.currentTime, 25);
     assert.equal(status, "");
-    assert.deepEqual(phoneAccess, ["required", "starting", "ready"]);
+    assert.deepEqual(phoneAccess, ["required", "ready"]);
     assert.deepEqual(pcAccess, ["waiting", "ready"]);
-    phone.play = TestVideo.prototype.play;
     host.command("play", 0);
     flush();
     assert.ok(!pc.paused && !phone.paused);
@@ -903,14 +893,73 @@ test("mobile approval uses the actual player, waits for success and unlocks cont
     guest.command("play", 0);
     flush();
     assert.ok(!pc.paused && !phone.paused);
-    assert.equal(phoneAccess.length, 3);
+    assert.equal(phoneAccess.length, 2);
   } finally {
     host.close();
     guest.close();
   }
 });
 
-test("a denied mobile activation stays locked and a later browser restriction can be retried", async () => {
+test("approving loads the native source once and seeks while paused before a guest play", async (t) => {
+  const { a, b, flush } = link();
+  const pc = new TestVideo(),
+    phone = new TestVideo();
+  const source = "https://provider.example/movie.mp4";
+  const native = Object.assign(phone, {
+    readyState: 0,
+    src: "",
+    getAttribute: (): string => native.src,
+    load: t.mock.fn(),
+  });
+  const plays = t.mock.method(phone, "play");
+  const host = startSync(
+    a,
+    false,
+    () => {},
+    () => {},
+  );
+  const guest = startSync(
+    b,
+    true,
+    () => {},
+    () => {},
+    true,
+  );
+  try {
+    pc.currentTime = 42;
+    host.attach(pc.element(), mediaHash);
+    flush();
+    guest.attach(phone.element(), "");
+    flush();
+    assert.ok(guest.deferNativeSource(source));
+    assert.equal(native.src, "");
+    const approval = guest.authorize();
+    assert.equal(native.src, source);
+    assert.equal(native.load.mock.callCount(), 1);
+    await approval;
+    await guest.authorize();
+    flush();
+    phone.readyState = 4;
+    phone.dispatchEvent(new Event("loadedmetadata"));
+    phone.dispatchEvent(new Event("progress"));
+    // Tap before the host has acknowledged preparation. Its paused
+    // snapshots are still in transit when the guest starts the video.
+    assert.equal(phone.currentTime, 42);
+    assert.ok(pc.paused && phone.paused);
+    assert.equal(plays.mock.callCount(), 0);
+    assert.equal(native.load.mock.callCount(), 1);
+    assert.equal(guest.deferNativeSource(source), false);
+    guest.command("play", 42);
+    flush();
+    assert.ok(!pc.paused && !phone.paused);
+    assert.equal(plays.mock.callCount(), 1);
+  } finally {
+    host.close();
+    guest.close();
+  }
+});
+
+test("a browser restriction only prompts for a tap after a real play request", async () => {
   const { a, b, flush } = link();
   const pc = new TestVideo(),
     phone = new TestVideo();
@@ -940,17 +989,14 @@ test("a denied mobile activation stays locked and a later browser restriction ca
     phone.play = blocked;
     await guest.authorize();
     flush();
-    assert.equal(changes.at(-1), "retry");
-    host.command("play", 0);
-    flush();
-    assert.ok(pc.paused && phone.paused);
-    phone.play = TestVideo.prototype.play;
-    await guest.authorize();
-    flush();
-    phone.play = blocked;
+    assert.equal(changes.at(-1), "ready");
     host.command("play", 0);
     flush();
     await Promise.resolve();
+    flush();
+    assert.equal(changes.at(-1), "retry");
+    assert.ok(pc.paused && phone.paused);
+    await guest.authorize();
     flush();
     assert.equal(changes.at(-1), "retry");
     assert.ok(pc.paused);

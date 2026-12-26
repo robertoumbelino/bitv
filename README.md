@@ -62,7 +62,7 @@ O link leva o endereço da transmissão no trecho depois de `#share=`. Esse trec
 
 ## Assistir juntos
 
-Em um filme ou episódio, clique em **Assistir juntos** e depois em **Copiar convite**. Mantenha a aba aberta. A outra pessoa abre o link, aceita e envia o código de resposta de volta. Cole esse código no player e clique em **Conectar**. Se o convidado estiver no celular, toque em **Liberar reprodução** quando o vídeo aparecer. O filme fica pausado até alguém dar play. Depois, os dois podem iniciar a reprodução. Se o navegador voltar a bloquear o vídeo, o botão aparece de novo.
+Em um filme ou episódio, clique em **Assistir juntos** e depois em **Copiar convite**. Mantenha a aba aberta. A outra pessoa abre o link, aceita e envia o código de resposta de volta. Cole esse código no player e clique em **Conectar**. Se o convidado estiver no celular, toque em **Liberar reprodução** após a conexão. O celular prepara o vídeo e os dois continuam pausados até alguém dar play. Se o navegador bloquear esse primeiro play, toque em **Reproduzir agora** no celular para iniciar nos dois.
 
 Os dois podem pausar, retomar, mudar a posição e passar ao próximo episódio. Se um vídeo parar para carregar, o outro espera. Quando o convidado usa o celular, o anfitrião ajusta a reprodução para acompanhar o celular. Nos demais casos, o convidado acompanha o anfitrião. Em **Assistindo juntos**, os dois podem ver a posição do convidado, o estado do vídeo e quantos segundos já carregaram à frente. Essas informações passam diretamente entre os navegadores. Volume e tela cheia são individuais. Clique em **Assistindo juntos → Encerrar sessão** para sair. Recarregar a página também encerra a conexão.
 

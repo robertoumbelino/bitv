@@ -200,6 +200,10 @@ export function Player({
     void api<{ url: string; hls: boolean }>("play", { url })
       .then(async (result) => {
         if (cancelled) return;
+        const startNative = () => {
+          if (live || !sync?.deferNativeSource(result.url)) v.src = result.url;
+          if (!live) start();
+        };
         if (result.hls || live) {
           const { default: HlsClass } = await import("hls.js");
           if (cancelled) return;
@@ -267,16 +271,14 @@ export function Player({
             hls.loadSource(result.url);
             hls.attachMedia(v);
           } else if (v.canPlayType("application/vnd.apple.mpegurl")) {
-            v.src = result.url;
-            if (!live) start();
+            startNative();
           } else {
             playbackFailed.current = true;
             setError("Este navegador não suporta a reprodução deste stream.");
             setBusy(false);
           }
         } else {
-          v.src = result.url;
-          start();
+          startNative();
         }
       })
       .catch((e) => {
@@ -785,12 +787,16 @@ export function Player({
             ) : (
               <Play size={18} fill="currentColor" />
             )}
-            {access === "starting" ? "Liberando…" : "Liberar reprodução"}
+            {access === "required"
+              ? "Liberar reprodução"
+              : access === "starting"
+                ? "Iniciando…"
+                : "Reproduzir agora"}
           </button>
           <span>
-            {access === "retry"
-              ? "O navegador pediu outro toque. Tente de novo."
-              : "Depois, qualquer um dos dois pode dar play."}
+            {access === "required"
+              ? "O vídeo fica pausado até um dos dois dar play."
+              : "O navegador precisa de um toque aqui para iniciar o vídeo."}
           </span>
         </div>
       )}
